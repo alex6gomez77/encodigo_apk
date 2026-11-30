@@ -129,7 +129,6 @@ export default function AgregarRenglonObraScreen() {
                 WHERE recursos.IDRecurso = ?
                 `, [String(asignadoLocal.IDRecurso)]
               );  
-              console.log('asignadoLocal',asignadoLocal, suministro); 
               await seleccionarSuministro(suministro);
             };
           }
@@ -242,7 +241,6 @@ export default function AgregarRenglonObraScreen() {
   }, [db, renglonId, listadodecantidadesID]);
 
   const seleccionarSuministro = async suministro => {
-    console.log('suministro: ',suministro);
       suministro['MO'] = 0;
       suministro['EQ'] = 0;
       suministro['MA'] = 0;
@@ -366,7 +364,9 @@ export default function AgregarRenglonObraScreen() {
     // 2. Ejecutar guardado
     try {
       const nombreRecurso = selectedSuministro ? selectedSuministro.recurso : renglon.RVariante;
-
+      const hoy = new Date();
+      const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+      
       if (esEdicion && renglonAsignado) {
         await actualizarRenglonObra(
           db,
@@ -376,7 +376,7 @@ export default function AgregarRenglonObraScreen() {
           etapaId,
           cantidadNumerica,
           precioUnitario,
-          '',
+          `Actualizado el ${fecha}`,
           suministroId,
           unidadCantidad,
           nombreRecurso,
@@ -495,8 +495,7 @@ export default function AgregarRenglonObraScreen() {
                   style={styles.supplyRemoveIconButton}
                   hitSlop={8}
                 >
-                  <FontAwesome5 name="times-circle" size={12} color="#b42318" />
-                  <Text style={styles.supplyRemoveText}>Quitar</Text>
+                  <FontAwesome5 name="times-circle" size={14} color="#b42318" />                  
                 </Pressable>
                 </View>
               <View style={styles.supplyRow}>
@@ -569,11 +568,11 @@ export default function AgregarRenglonObraScreen() {
                 value={irAPreliminares}
                 onValueChange={setIrAPreliminares}
                 color={irAPreliminares ? '#192f6a' : undefined}
-                accessibilityLabel="Ir a Preliminares"
+                accessibilityLabel="Ir a Listado de Cantidades"
                 style={{ width: 12, height: 12 }}
               />
               <Pressable onPress={() => setIrAPreliminares(value => !value)}>
-                <Text style={styles.checkboxLabel}>Ir a Preliminares</Text>
+                <Text style={styles.checkboxLabel}>Ir a Listado de Cantidades</Text>
               </Pressable>
             </View>
 
@@ -644,7 +643,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   supplyDetails: {
-    color: '#555',
+    //color: '#555',
+    fontWeight: 'bold',
     fontSize: 12,
   },
   supplyDetailsFlex: {
@@ -656,7 +656,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    marginTop: 11,
+    marginTop: 10,
     marginBottom: 1,
   },
   supplyRemoveText: {

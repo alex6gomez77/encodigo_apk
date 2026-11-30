@@ -702,7 +702,7 @@ export const agregarRCalObra = async (
   cantidad,
   precio,
   observaciones,
-  IDRecurso = null,
+  IDRecurso,
   um, 
   descripcion,
   conMateriales,
@@ -729,6 +729,7 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
   return db.getAllAsync(
     `SELECT listadodecantidades.id AS asignacion_id,
             listadodecantidades.objetodeobra_id,
+            listadodecantidades.obra_id,
             listadodecantidades.IDRVariante,
             listadodecantidades.IDSubEtapa,
             listadodecantidades.cantidad,
