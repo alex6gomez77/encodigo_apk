@@ -107,7 +107,7 @@ export default function PrincipalScreen() {
             end={{ x: 1, y: 1 }}
             style={styles.gradienteResumenContainer}
           >
-          <Link href="/Generales" asChild>
+          <Link href="/Configuracion" asChild>
             <Pressable style={{alignItems: 'center'}}>
             <FontAwesome5 name="sliders-h" size={30} color="#192f6a" />
             <Text 
@@ -276,7 +276,7 @@ export default function PrincipalScreen() {
       </View>
 
       
-    <View style={{alignItems: 'center', flexDirection: 'row', marginTop: 'auto', justifyContent: 'space-around'}}>
+     <View style={{alignItems: 'center', flexDirection: 'row', marginTop: 'auto', justifyContent: 'space-around'}}>
      
       <Link href="/Ayuda" style={{  color: '#3b5998', fontSize: 14, flexDirection: 'row', alignItems: 'center', marginRight: '30%' }} >
         <FontAwesome5 name="question-circle" size={14} color="#3b5998" /> Ayuda
@@ -284,6 +284,10 @@ export default function PrincipalScreen() {
      
       <Link href="/About" style={{ color: '#3b5998', fontSize: 14 }} >
       <FontAwesome5 name="info-circle" size={14} color="#3b5998" /> Acerca de...
+      </Link>
+     
+      <Link href="/Configuracion" style={{ color: '#3b5998', fontSize: 14, marginLeft: '10%' }} >
+      <FontAwesome5 name="cogs" size={14} color="#3b5998" /> Configuración
       </Link>
      
      </View> 
