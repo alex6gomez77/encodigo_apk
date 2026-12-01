@@ -146,9 +146,9 @@ export default function DetalleRenglonScreen() {
                       style={styles.supplyRemoveButton}
                     >
                     { elementosDesplegados ?
-                      <FontAwesome5 name="arrow-circle-up" size={14} color="#4b86b4" />
+                      <FontAwesome5 name="arrow-circle-up" size={18} color="#4b86b4" />
                       :
-                      <FontAwesome5 name="arrow-circle-down" size={14} color="#4b86b4" />
+                      <FontAwesome5 name="arrow-circle-down" size={18} color="#4b86b4" />
                     }
                     </Pressable>
                   </View>
@@ -212,8 +212,8 @@ export default function DetalleRenglonScreen() {
                     onPress={() => setSelectedSuministro(null)}
                     style={styles.supplyRemoveButton}
                   >
-                    <FontAwesome5 name="times-circle" size={14} color="#b42318" />
-                    <Text style={styles.supplyRemoveText}>Quitar suministro</Text>
+                    <FontAwesome5 name="times-circle" size={18} color="#b42318" />
+                    
                   </Pressable>
                 </>
               )}
@@ -400,9 +400,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 6,
-    marginBottom: 6,
-    paddingVertical: 4,
+   // gap: 6,
+   // marginBottom: 6,
+    //paddingVertical: 4,
   },
   supplyRemoveText: {
     color: '#b42318',

@@ -6,7 +6,7 @@ import ScreenHeader from './ScreenHeader';
 export default function AboutScreen(){
     return (
       <View style={styles.contentContainer}>        
-        <ScreenHeader title="ACERCA DE" backHref="/Principal" />
+        <ScreenHeader title="ACERCA DE LA APK" backHref="/Principal" />
 
         <View style={styles.infoBox}>
           <ScrollView>
@@ -17,7 +17,7 @@ export default function AboutScreen(){
             />
 
             <Text style={styles.subtitleText}>
-              SISTEMA DE CÓDIGOS DEL PRECONS III{'\n'}CÁLCULOS ESTIMADOS DE PRECIOS{'\n'}Versión: Beta {'\n'}( Build 23112026 )
+              SISTEMA DE CÓDIGOS DEL PRECONS III &{'\n'}CÁLCULO DE COSTO DIRECTO DE PRODUCCIÓN{'\n'}Versión: Beta {'\n'}( Build 23112026 )
             </Text>
 
            

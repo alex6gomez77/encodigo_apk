@@ -560,9 +560,10 @@ const exportarListado = async (destino) => {
     // 1. Consultas a la base de datos
     // ─────────────────────────────────────────────
     const obraData = await db.getFirstAsync(`
-      SELECT obras.*, clientes.cliente
+      SELECT obras.*, clientes.cliente, ps.perfilsalarial
       FROM obras
       LEFT JOIN clientes ON clientes.id = obras.cliente_id
+      LEFT JOIN perfilsalarial ps ON ps.IDPerfilSalarial = obras.perfilsalarial_id
       WHERE obras.id = ?
     `, [obra_id]);
 
@@ -610,7 +611,8 @@ const exportarListado = async (destino) => {
    
     const data = {
       obra1: fObra,
-      codigo1: fCodigo,
+      costo: '$ 0.00',
+      perfil: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
       elaboradopor: obraData.nombreelaborado || '',
       cargoelaboradopor: obraData.cargoelaborado || '',
       aprobadopor: obraData.nombreaprobado || '',
@@ -655,10 +657,10 @@ const exportarListado = async (destino) => {
           codigo_sm: f.IDRecurso ?? '',
           descripcion_sm: f.Recurso ?? f.suministro_nombre ?? '',
           // ✅ Duplicamos los valores del renglón constructivo
-          cantidad_sm: cantidad.toFixed(2),
-          um_sm: f.um ?? '',
-          precio_sm: precio.toFixed(2),
-          importe_sm: importe.toFixed(2),
+          c_sm: cantidad.toFixed(2),
+          u_sm: f.um ?? '',
+          p_sm: '$ ' + precio.toFixed(2),
+          i_sm: '$ ' + importe.toFixed(2),
         } : null;
 
 
@@ -676,10 +678,10 @@ const exportarListado = async (destino) => {
           // Datos del Renglón
           codigo_rc: f.IDRVariante ?? '',
           descripcion_rc: f.RVariante ?? f.descripcion ?? '',
-          cantidad_rc: cantidad.toFixed(2),
-          um_rc: f.um ?? '',
-          precio_rc: precio.toFixed(2),
-          importe_rc: importe.toFixed(2),
+          c_rc: cantidad.toFixed(2),
+          u_rc: f.um ?? '',
+          p_rc: '$ ' + precio.toFixed(2),
+          i_rc: '$ ' + importe.toFixed(2),
           
           // ✅ Aquí inyectamos el suministro (o null si no hay)
           suministro: suministroData
@@ -694,7 +696,7 @@ const exportarListado = async (destino) => {
         cantidad: '',
         um: '',
         precio: '',
-        importe_oo: Number(objetodeobra.subtotal ?? 0).toFixed(2),
+        importe_oo: '$ ' + Number(objetodeobra.subtotal ?? 0).toFixed(2),
         etapas: Array.from(etapasMap.values()), // Arreglo de etapas
       };
     });
@@ -984,10 +986,10 @@ const exportarListado = async (destino) => {
             subcapitulo: f.SubGrupo,
             codigo_rc: f.IDRVariante,
             descripcion_rc: f.descripcion,
-            cantidad_rc:  f.cantidad.toFixed(2) || 0,
-            um_rc: f.um,
-            precio_rc:  f.precio.toFixed(2) || 0,
-            importe_rc: '0',// f.importe.toFixed(2) || 0
+            c_rc:  f.cantidad.toFixed(2) || 0,
+            u_rc: f.um,
+            p_rc:  f.precio.toFixed(2) || 0,
+            i_rc: '0',// f.importe.toFixed(2) || 0
           }));
         gastototal += objetodeobra.subtotal;
         return [...acc, {

@@ -451,19 +451,27 @@ export default function PreliminaresScreen() {
     );
   };
 
-  const actualizarNivel = (orden, listadoId) =>{
-    return db.runAsync(`UPDATE listadodecantidades SET listadodecantidades.orden = ? WHERE listadodecantidades.id = ?`, [orden, listadoId]);
+  const actualizarNivel = async (orden, listadoId) =>{
+    return await db.runAsync(`UPDATE listadodecantidades SET listadodecantidades.orden = ? WHERE listadodecantidades.id = ?`, [orden, listadoId]);
   };
 
   const subirNivelRenglon = async (renglon) => {
+    if(!renglon || !renglon.orden){
+       Alert.alert('Error', 'No se pudo obtener el orden del renglón.');
+       return;
+    }
     if(renglon.orden == 1){
-       Alert.alert('Error', 'No se pude subir el nivel porque ya es el primero.');
+       Alert.alert('Error', 'No se puede subir el nivel porque ya es el primero.');
     } else {
     const orden = renglon.orden;
     const renglonanterior = await db.getFirstSync(
                                     'SELECT listadodecantidades.* FROM listadodecantidades WHERE obra_id = ? AND objetodeobra_id = ? AND  orden = ? ',
                                     [renglon.obra_id, renglon.objetodeobra_id, orden - 1]
                                   );
+    if(!renglonanterior){
+       Alert.alert('Error', 'No se encontró el renglón anterior.');
+       return;
+    }
     await actualizarNivel(orden, renglonanterior.id);
     await actualizarNivel(orden - 1, renglon.asignacion_id);
      Alert.alert(
@@ -477,20 +485,28 @@ export default function PreliminaresScreen() {
   };
 
   const bajarNivelRenglon = async (renglon) => {
+    if(!renglon || !renglon.orden){
+       Alert.alert('Error', 'No se pudo obtener el orden del renglón.');
+       return;
+    }
     const totalRenglones = await db.getFirstSync(
                                     'SELECT COUNT(id) AS total FROM listadodecantidades WHERE obra_id = ? AND objetodeobra_id = ? ',
                                     [renglon.obra_id, renglon.objetodeobra_id]
                                   );
 
     if(renglon.orden == totalRenglones.total){
-       Alert.alert('Error', 'No se pude bajar el nivel porque ya es el último.');
+       Alert.alert('Error', 'No se puede bajar el nivel porque ya es el último.');
     } else {
     const orden = renglon.orden;
     const renglonsiguiente = await db.getFirstSync(
                                     'SELECT listadodecantidades.* FROM listadodecantidades WHERE obra_id = ? AND objetodeobra_id = ? AND  orden = ? ',
                                     [renglon.obra_id, renglon.objetodeobra_id, orden + 1]
                                   );
-    await actualizarNivel(orden, siguiente.id);
+    if(!renglonsiguiente){
+       Alert.alert('Error', 'No se encontró el renglón siguiente.');
+       return;
+    }
+    await actualizarNivel(orden, renglonsiguiente.id);
     await actualizarNivel(orden + 1, renglon.asignacion_id);
      Alert.alert(
       'Operación Exitosa',
@@ -505,15 +521,28 @@ export default function PreliminaresScreen() {
 
   const desglozarRenglon = async (renglon) => {
     
-    
+    let IDDesglozar;
+    let recursos;
     if(renglon.IDRecurso){ //desglozar el IDRecurso
-      Alert.alert(
-            'Se desglozará el Suministro',
-            'Proximamente estará disponible la opción de Desglozar Suministro',
-            [{ text: 'OK' }]
-          );    
-    } else { //desglozar el IDRVariante     
-      const recursos = await db.getAllAsync(
+      IDDesglozar = String(renglon.IDRecurso);
+      recursos = await db.getAllAsync(                
+        `SELECT rc.*, c.Norma, rt.tiporecurso, um.umedicion,
+          (SELECT perfilsalarial.Incremento FROM perfilsalarial JOIN obras ON obras.perfilsalarial_id = perfilsalarial.IDPerfilSalarial JOIN generales ON generales.obra_activa = obras.id LIMIT 1) AS Incremento
+          FROM crecursos c
+          LEFT JOIN recursos rn ON rn.IDRecurso = c.IDRecursoNorma
+          LEFT JOIN recursos rc ON rc.IDRecurso = c.IDRecurso          
+          LEFT JOIN recursotipos rt ON rt.idtiporecurso = rc.Tipo 
+          LEFT JOIN unidadesmedidas um ON um.um = rc.UM 
+          WHERE c.IDRecursoNorma = ?
+          `, [IDDesglozar]
+        );
+
+       
+        //return
+     
+    } else { //desglozar el IDRVariante   
+      IDDesglozar = String(renglon.IDRVariante);
+      recursos = await db.getAllAsync(
         ` SELECT crvariantes.norma, recursos.*, recursotipos.tiporecurso,  unidadesmedidas.umedicion,
           (SELECT perfilsalarial.Incremento FROM perfilsalarial JOIN obras ON obras.perfilsalarial_id = perfilsalarial.IDPerfilSalarial JOIN generales ON generales.obra_activa = obras.id LIMIT 1) AS Incremento
           FROM crvariantes 
@@ -522,9 +551,19 @@ export default function PreliminaresScreen() {
           LEFT JOIN unidadesmedidas ON unidadesmedidas.um = recursos.UM 
           WHERE crvariantes.IDRVariante = ?
           ORDER BY crvariantes.IDRecurso
-        `, [String(renglon.IDRVariante)]
-        );  
-        console.log('Recursos', recursos, renglon);
+        `, [IDDesglozar]
+        );
+    }
+             
+        if (recursos.length == 0){
+           Alert.alert(
+            'Descomposición Incompleta',
+            'No es posible descomponer un Recurso Simple',
+            [{ text: 'OK' }]
+          );
+          return;
+        };
+        
         const obra_id = renglon.obra_id;
         const objetodeobra_id = renglon.objetodeobra_id;
         let precio = 0;
@@ -560,7 +599,7 @@ export default function PreliminaresScreen() {
         //Para el renglón actual ponerle sin materiales
         //primero hay que quitarle los materiales
 
-        await actualizarRenglonObra(db, renglon.asignacion_id, renglon.obra_id, renglon.objetodeobra_id, renglon.IDSubEtapa, renglon.cantidad, precio, 'Renglón Desglozado', renglon.IDRecurso, renglon.um, renglon.descripcion, 0);
+        await actualizarRenglonObra(db, renglon.asignacion_id, renglon.obra_id, renglon.objetodeobra_id, renglon.IDSubEtapa, renglon.cantidad, renglon.precio, `Recurso Descompuesto con ${suministros.length} Suministros` , renglon.IDRecurso, renglon.um, renglon.descripcion, 0);
         //agregar los suministros a la lista de cantidades
 
         suministros.map( async sum => {
@@ -569,10 +608,14 @@ export default function PreliminaresScreen() {
         
         cargarInicial();
 
-        //agregar a la lista de cantidades los renglones obtenidos en recursos
+       Alert.alert(
+            'Descomposición Completada',
+            `Recurso Descompuesto con ${suministros.length} Suministros`,
+            [{ text: 'OK' }]
+          );
 
 
-    }
+    
     return;
   };
 
@@ -1317,7 +1360,7 @@ export default function PreliminaresScreen() {
                     onPress={() => desglozarRenglon(item)}
                     style={styles.swipeDesglozarAction}
                   >
-                    <FontAwesome5 name="unlink" size={18} color="#fff" />
+                    <FontAwesome5 name="unlink" size={14} color="#fff" />
                   </RectButton>
           
                 </View>
@@ -2423,7 +2466,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     width: 30,
-    //height: 30,
+    height: 30,
     marginVertical: 5,
     borderRadius: 6,
     marginHorizontal: 2

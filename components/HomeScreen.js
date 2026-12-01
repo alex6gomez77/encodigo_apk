@@ -131,7 +131,7 @@ export default function HomeScreen() {
           resizeMode="contain"
         />       
         <Text style={styles.subtitleText}>
-          SISTEMA DE CÓDIGOS DEL PRECONS III{'\n'} CÁLCULOS ESTIMADOS DE PRECIOS{'\n'}Versión: Beta {'\n'}( Build 13112026 )
+          SISTEMA DE CÓDIGOS DEL PRECONS III &{'\n'} CÁLCULO DE COSTO DIRECTO DE PRODUCCIÓN{'\n'}Versión: Beta {'\n'}( Build 13112026 )
         </Text>   
      
 
