@@ -24,6 +24,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useLocalSearchParams, Link, useRouter } from 'expo-router';
 import { useLicencia, LICENCIA_ESTADOS } from '../contexts/LicenciaContext.js';
+import { useObjetoSelection } from '../contexts/ObjetoSelectionContext';
 import {
   obtenerRenglonesFiltrados,
   contarRenglonesFiltrados,
@@ -106,17 +107,16 @@ export default function PreliminaresScreen() {
   const [objetosDeObra, setObjetosDeObra] = useState([]);
   const [objetoDestino, setObjetoDestino] = useState('');
   const { lalicencia, licenciaEstado } = useLicencia();
+  const { selectedObjeto, setSelectedObjeto } = useObjetoSelection();
+  const [objetoOrigenParaCambio, setObjetoOrigenParaCambio] = useState(null);
 
   const cambiarObjetoDeObra = async (item) => {
-    try {
-      const objs = await db.getAllAsync('SELECT * FROM objetosdeobras ORDER BY objetodeobra');
-      setObjetosDeObra(objs);
-      setItemACambiar(item);
-      setObjetoDestino(item.objetodeobra_id ? String(item.objetodeobra_id) : (objs[0]?.id ? String(objs[0].id) : ''));
-      setModalCambiarOOVisible(true);
-    } catch (e) {
-      Alert.alert('Error', 'No se pudieron cargar los objetos de obra.');
+    if (!item.objetodeobra_id) {
+      Alert.alert('Error', 'Este renglón no tiene un objeto de obra asignado.');
+      return;
     }
+    setObjetoOrigenParaCambio(String(item.objetodeobra_id));
+    router.push({ pathname: '/Objetos', params: { seleccion: 'true' } });
   };
 
   const activarObra = async (id) => {
@@ -125,22 +125,6 @@ export default function PreliminaresScreen() {
     } catch (error) {
       const detalle = error instanceof Error ? error.message : JSON.stringify(error);
       Alert.alert('Error', `No se pudo activar la obra. ${detalle || String(error)}`);
-    }
-  };
-
-  const confirmarCambioObjetoDeObra = async () => {
-    if (!itemACambiar || !objetoDestino) return;
-    try {
-      await db.runAsync(
-        'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE id = ?',
-        Number(objetoDestino),
-        itemACambiar.asignacion_id
-      );
-      setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
-      setModalCambiarOOVisible(false);
-      setItemACambiar(null);
-    } catch (e) {
-      Alert.alert('Error', 'No se pudo cambiar el objeto de obra.');
     }
   };
   const [modalDetalleVisible, setModalDetalleVisible] = useState(false);
@@ -248,14 +232,79 @@ export default function PreliminaresScreen() {
     [db, idObra]
   );
 
+  // Cuando se selecciona un objeto de obra desde ObjetosScreen (modo selección)
+  useEffect(() => {
+    if (!selectedObjeto || !objetoOrigenParaCambio) return;
+
+    const cambiarTodosRCaNuevoObjeto = async () => {
+      try {
+        const idObra = obra_id ?? laObra?.id;
+        if (!idObra) {
+          Alert.alert('Error', 'No se pudo identificar la obra activa.');
+          setSelectedObjeto(null);
+          setObjetoOrigenParaCambio(null);
+          return;
+        }
+        await db.runAsync(
+          'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE obra_id = ? AND objetodeobra_id = ?',
+          selectedObjeto.id,
+          idObra,
+          objetoOrigenParaCambio
+        );
+        const asignados = await obtenerRenglonesAsignados(db, idObra);
+        setRenglonesAsignados(asignados);
+        setSelectedObjeto(null);
+        setObjetoOrigenParaCambio(null);
+        Alert.alert(
+          'Éxito',
+          'Todos los renglones se cambiaron al nuevo objeto de obra.'
+        );
+      } catch (e) {
+        const detalle = e instanceof Error ? e.message : String(e);
+        Alert.alert('Error', `No se pudieron cambiar los renglones. ${detalle}`);
+        setSelectedObjeto(null);
+        setObjetoOrigenParaCambio(null);
+      }
+    };
+
+    cambiarTodosRCaNuevoObjeto();
+  }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id]);
+
   useFocusEffect(
     useCallback(() => {
       let estaActiva = true;
-      cargarInicial(() => estaActiva);
+
+      const procesarCambioYRecargar = async () => {
+        // Procesar cambio de objeto pendiente antes de recargar datos
+        if (selectedObjeto && objetoOrigenParaCambio) {
+          const idObra = obra_id ?? laObra?.id;
+          if (idObra) {
+            try {
+              await db.runAsync(
+                'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE obra_id = ? AND objetodeobra_id = ?',
+                selectedObjeto.id,
+                idObra,
+                objetoOrigenParaCambio
+              );
+            } catch (e) {
+              const detalle = e instanceof Error ? e.message : String(e);
+              Alert.alert('Error', `No se pudieron cambiar los renglones. ${detalle}`);
+            }
+          }
+          setSelectedObjeto(null);
+          setObjetoOrigenParaCambio(null);
+        }
+        if (estaActiva) {
+          cargarInicial(() => estaActiva);
+        }
+      };
+
+      procesarCambioYRecargar();
+
       return () => {
         estaActiva = false;
       };
-    }, [cargarInicial])
+    }, [cargarInicial, selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id])
   );
 
   const cargarMas = async () => {
@@ -2101,20 +2150,20 @@ export default function PreliminaresScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContainer}>
             <Text style={styles.modalTitle}>Cambiar objeto de obra</Text>
-            <Picker
+            <NativePicker
               selectedValue={objetoDestino}
               onValueChange={(v) => setObjetoDestino(v)}
             >
               {objetosDeObra.map(o => (
-                <Picker.Item key={o.id} label={o.objetodeobra} value={String(o.id)} />
+                <NativePicker.Item key={o.id} label={o.objetodeobra} value={String(o.id)} />
               ))}
-            </Picker>
+            </NativePicker>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
               <TouchableOpacity onPress={() => setModalCambiarOOVisible(false)}>
                 <Text>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={confirmarCambioObjetoDeObra}>
-                <Text>Confirmar</Text>
+              <TouchableOpacity onPress={() => setModalCambiarOOVisible(false)}>
+                <Text>Cerrar</Text>
               </TouchableOpacity>
             </View>
           </View>
