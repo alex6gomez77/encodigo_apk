@@ -43,6 +43,9 @@ export default function SuministrosScreen() {
   const [errorCarga, setErrorCarga] = useState('');
   const [selectedTipos, setSelectedTipos] = useState(TIPOS.map(t => t.id));
 
+  // Cuando se abre desde DetalleRenglonScreen, params.soloMateriales === '1'
+  const modoSeleccion = params.soloMateriales === '1';
+
   useEffect(() => {
     if (params.soloMateriales === '1') {
       setSelectedTipos(['1', 'S', 'J']);
@@ -132,13 +135,18 @@ export default function SuministrosScreen() {
     router.back();
   };
 
-  const renderSuministro = ({ item }) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Seleccionar ${item.Recurso}, código ${item.IDRecurso}`}
-      onPress={() => seleccionarSuministro(item)}
-      style={commonStyles.detallesItemContainer}
-    >
+  const renderSuministro = ({ item }) => {
+    const onPress = modoSeleccion
+      ? () => seleccionarSuministro(item)
+      : undefined;
+
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Seleccionar ${item.Recurso}, código ${item.IDRecurso}`}
+        onPress={onPress}
+        style={commonStyles.detallesItemContainer}
+      >
       <View style={styles.supplyHeader}>
         <Text style={styles.supplyType}>{item.tiporecurso || 'SUMINISTRO'}</Text>
         <Text style={styles.supplyCode}>{item.IDRecurso}</Text>
@@ -222,7 +230,7 @@ export default function SuministrosScreen() {
         }
       />
     </View>
-    <Pressable style={commonStyles.buttonFlotante} onPress={() => router.push('/AgregarSuministro')}>
+    <Pressable style={commonStyles.buttonFlotante} onPress={modoSeleccion ? () => router.push('/AgregarSuministro') : undefined}>
       <FontAwesome5 name="plus" size={20} color="#fff" />
     </Pressable>
     </>
