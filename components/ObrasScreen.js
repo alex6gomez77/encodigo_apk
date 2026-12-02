@@ -44,6 +44,7 @@ export default function ObrasScreen() {
   const db = useSQLiteContext();
   const { lalicencia, licenciaEstado } = useLicencia();
   const [obras, setObras] = useState([]);
+  const [precioObra, setPrecioObra] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [modalFiltroVisible, setModalFiltroVisible] = useState(false);
   const [filtroObra, setFiltroObra] = useState('');
@@ -98,6 +99,7 @@ export default function ObrasScreen() {
 
   const preguntarDestinoExportacion = (obra) => {
     setObraId(obra.id);
+    setPrecioObra(obra.precio_asignado);
     setExportacionMensaje('');
     setExportacionError('');
     setExportacionVisible(true);
@@ -605,13 +607,13 @@ const exportarListado = async (destino) => {
     // 2. Datos de cabecera
     // ─────────────────────────────────────────────
     const fCodigo = obraData.codigo || '';
-    const fObra = obraData.obra || '';
+    const fObra = obraData.obra.toUpperCase() || '';
     const hoy = new Date();
     const fecha1 = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
-   
+   //Perfil
     const data = {
       obra1: fObra,
-      costo: '$ 0.00',
+      costo: '$ ' + Number(precioObra ?? 0).toFixed(4),
       perfil: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
       elaboradopor: obraData.nombreelaborado || '',
       cargoelaboradopor: obraData.cargoelaborado || '',
@@ -648,6 +650,8 @@ const exportarListado = async (destino) => {
         const cantidad = Number(f.cantidad ?? 0);
         const precio = Number(f.precio ?? 0);
         const importe = cantidad * precio;
+        const precioRecurso = Number(f.precioRecurso ?? 0);
+        const importeRecurso = cantidad * precioRecurso;
         // ✅ Lógica para detectar si hay suministro
         // Si en tu base de datos el campo que indica el suministro (ej. f.IDRecurso o f.suministro_nombre) está vacío o es null, entonces no hay suministro.
         const tieneSuministro = !!(f.IDRecurso || f.suministro_nombre);
@@ -659,8 +663,8 @@ const exportarListado = async (destino) => {
           // ✅ Duplicamos los valores del renglón constructivo
           c_sm: cantidad.toFixed(2),
           u_sm: f.um ?? '',
-          p_sm: '$ ' + precio.toFixed(2),
-          i_sm: '$ ' + importe.toFixed(2),
+          p_sm: '$ ' + precioRecurso.toFixed(2),
+          i_sm: '$ ' + importeRecurso.toFixed(2),
         } : null;
 
 
@@ -744,7 +748,7 @@ const exportarListado = async (destino) => {
     // ─────────────────────────────────────────────
     // 5. Guardar o compartir
     // ─────────────────────────────────────────────
-    const fileName = `obra_${fCodigo || 'sin_codigo'}.docx`;
+    const fileName = `obra_${fCodigo || fObra || 'sin_codigo'}.docx`;
     const tipoArchivo = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
     if (destino === 'guardar' && Platform.OS === 'android') {          

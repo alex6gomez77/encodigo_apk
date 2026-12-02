@@ -221,7 +221,7 @@ export default function AgregarRenglonObraScreen() {
           );
         }
 
-        
+       
 
       } catch (error) {
         const mensaje = error instanceof Error ? error.message : String(error);
@@ -367,6 +367,10 @@ export default function AgregarRenglonObraScreen() {
       const hoy = new Date();
       const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
       
+
+       console.log('Los Valores: ',  precioSuministro , precioRC, precioUnitario, precioTotal);
+
+
       if (esEdicion && renglonAsignado) {
         await actualizarRenglonObra(
           db,
@@ -375,7 +379,8 @@ export default function AgregarRenglonObraScreen() {
           objetoIdAGuardar,
           etapaId,
           cantidadNumerica,
-          precioUnitario,
+          precioRC,
+          precioSuministro,
           `Actualizado el ${fecha}`,
           suministroId,
           unidadCantidad,
@@ -390,7 +395,8 @@ export default function AgregarRenglonObraScreen() {
           objetoIdAGuardar,
           renglon.IDRVariante,
           cantidadNumerica,
-          precioUnitario,
+          precioRC,
+          precioSuministro,
           '',
           suministroId,
           unidadCantidad,
@@ -426,7 +432,7 @@ export default function AgregarRenglonObraScreen() {
     if (!isPremiumDisabled() && !renglonAsignado && Number(renglonesAsignados) >= LIMITE) {
       Alert.alert(
         'Límite de Renglones alcanzado',
-        `Has asignado ya el máximo de Renglones Constructivos permitidos para una Obra (${LIMITE}). Actualiza a Premium continuar asignando Renglones ilimitados.`,
+        `Has asignado ya el máximo de Renglones Constructivos permitidos para una Obra (${LIMITE}). Actualiza a Premium para continuar asignando Renglones ilimitados.`,
         [
           { text: 'Cancelar', style: 'cancel' },
           { text: 'Ir a Zona de Licencia', onPress: () => router.push('/Licencia') }

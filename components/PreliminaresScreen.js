@@ -69,7 +69,7 @@ export default function PreliminaresScreen() {
     const totales = new Map();
     for (const r of renglonesAsignados) {
       const objetoId = String(r.objetodeobra_id ?? 'default');
-      const costo = (Number(r.precio ?? 0) * Number(r.cantidad ?? 0)) || 0;
+      const costo = ((r.IDRecurso ? Number(r.precioRecurso ?? 0) : Number(r.precio ?? 0)) * Number(r.cantidad ?? 0)) || 0;
       totales.set(objetoId, (totales.get(objetoId) ?? 0) + costo);
     }
     return totales;
@@ -635,6 +635,7 @@ export default function PreliminaresScreen() {
               renglon.IDRVariante,
               renglon.cantidad * rec.Norma,
               rec.Precio,
+              null,
               '',
               rec.IDRecurso,
               rec.UM,
@@ -644,7 +645,6 @@ export default function PreliminaresScreen() {
           }    
         });    
 
-        //console.log('Precio: ', renglon.asignacion_id, renglon.obra_id, renglon.objetodeobra_id, renglon.IDSubEtapa, renglon.cantidad, precio, 'Renglón Desglozado', renglon.IDRecurso, renglon.um, renglon.descripcion, 0);
         //Para el renglón actual ponerle sin materiales
         //primero hay que quitarle los materiales
 
@@ -652,7 +652,7 @@ export default function PreliminaresScreen() {
         //agregar los suministros a la lista de cantidades
 
         suministros.map( async sum => {
-          await agregarRCalObra(db, sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], sum[6], sum[7], sum[8], sum[9], sum[10]);       
+          await agregarRCalObra(db, sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], sum[6], sum[7], sum[8], sum[9], sum[10], sum[11]);       
         });
         
         cargarInicial();
@@ -1164,6 +1164,7 @@ export default function PreliminaresScreen() {
         RVariante: descripcion,
         cantidad: cantidadNum,
         precio: precioNum,
+        precioRecurso: null,
         IDRecurso: IDRecurso,
         suministro_nombre: (valoresFila[2] || '').trim(),
         IDSubEtapa: (valoresFila[1] || '').trim(),
@@ -1188,6 +1189,7 @@ export default function PreliminaresScreen() {
         renglon.IDRVariante,
         renglon.cantidad,
         renglon.precio,
+        renglon.precioRecurso,
         `Renglón Importado el ${fecha} ${renglon.IDRecurso ? ', con el Suministro ' + suministro_nombre : ''}`,
         renglon.IDRecurso,
         renglon.um || 'u',
@@ -1466,7 +1468,7 @@ export default function PreliminaresScreen() {
                     </Text>
                     <View style={{ flexDirection: 'row'}}>
                       <Text style={styles.assignedPrice}>
-                        Precio: ${Number(item.precio ?? 0).toFixed(2)}
+                        Precio: ${item.IDRecurso ? Number(item.precioRecurso ?? 0).toFixed(2) : Number(item.precio ?? 0).toFixed(2)}
                       </Text>
                       <Text style={[styles.assignedPrice, {marginLeft: 10}]}>
                         <Text>
@@ -1474,7 +1476,7 @@ export default function PreliminaresScreen() {
                         <Text >
                         $
                         {(
-                          Number(item.precio ?? 0) * Number(item.cantidad ?? 0)
+                          (item.IDRecurso ? Number(item.precioRecurso ?? 0) : Number(item.precio ?? 0)) * Number(item.cantidad ?? 0)
                         ).toFixed(2)}
                         </Text>
                       </Text>

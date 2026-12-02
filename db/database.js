@@ -701,6 +701,7 @@ export const agregarRCalObra = async (
   IDRVariante,
   cantidad,
   precio,
+  precioRecurso = null,
   observaciones,
   IDRecurso,
   um, 
@@ -719,9 +720,9 @@ export const agregarRCalObra = async (
 
   return db.runAsync(
     `INSERT INTO listadodecantidades
-      (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    obra_id, objetodeobra_id, IDRVariante, cantidad, precio, observaciones, IDRecurso, IDSubEtapa, um, descripcion, conMateriales, orden
+      (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso, observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso, observaciones, IDRecurso, IDSubEtapa, um, descripcion, conMateriales, orden
   );
 }
 
@@ -734,6 +735,7 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
             listadodecantidades.IDSubEtapa,
             listadodecantidades.cantidad,
             listadodecantidades.precio,
+            listadodecantidades.precioRecurso,
             listadodecantidades.observaciones,
             listadodecantidades.um,
             listadodecantidades.orden,
@@ -848,6 +850,7 @@ export const actualizarRenglonObra = async (
   IDSubEtapa,
   cantidad,
   precio,
+  precioRecurso = null,
   observaciones,
   IDRecurso = null,
   um = null,
@@ -861,13 +864,14 @@ export const actualizarRenglonObra = async (
          IDSubEtapa = ?,
          cantidad = ?,
          precio = ?,
+         precioRecurso = ?,
          observaciones = ?,
          IDRecurso = ?,
          um = ?,
          descripcion = ?,
          cm = ?
      WHERE id = ?`,
-    [obra_id, objetodeobra_id, IDSubEtapa, cantidad, precio, observaciones, IDRecurso, um, descripcion, cm, renglonId]
+    [obra_id, objetodeobra_id, IDSubEtapa, cantidad, precio, precioRecurso, observaciones, IDRecurso, um, descripcion, cm, renglonId]
   );
 };
 
