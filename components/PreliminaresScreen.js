@@ -57,7 +57,7 @@ const TABLA_ID = 'RC';
 const LIMITE = 50;
 
 export default function PreliminaresScreen() {
-  const { obraId } = useLocalSearchParams();
+  const { obraId, refrescar } = useLocalSearchParams();
   const db = useSQLiteContext();
   const idObra = Array.isArray(obraId) ? obraId[0] : obraId;
   const router = useRouter();
@@ -116,7 +116,7 @@ export default function PreliminaresScreen() {
       return;
     }
     setObjetoOrigenParaCambio(String(item.objetodeobra_id));
-    router.push({ pathname: '/Objetos', params: { seleccion: 'true' } });
+    router.push({ pathname: '/Objetos', params: { seleccion: 'true', origen: 'preliminares' } });
   };
 
   const activarObra = async (id) => {
@@ -231,6 +231,13 @@ export default function PreliminaresScreen() {
     },
     [db, idObra]
   );
+
+  // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
+  useEffect(() => {
+    if (String(refrescar) === 'true') {
+      cargarInicial();
+    }
+  }, [refrescar, cargarInicial]);
 
   // Cuando se selecciona un objeto de obra desde ObjetosScreen (modo selección)
   useEffect(() => {
@@ -616,17 +623,83 @@ export default function PreliminaresScreen() {
         const obra_id = renglon.obra_id;
         const objetodeobra_id = renglon.objetodeobra_id;
         let precio = 0;
-        const suministros = [];
+        const materiales = [];
 
-        recursos.map( rec => {  
-          if(rec.Tipo != "1" ){
+        recursos.forEach(rec => {  
+          if(rec.Tipo != "1" && rec.Tipo != "S"){ // si es un material no se suma al precio
             if(rec.Tipo == "2" || rec.Tipo == "N"){         
               precio = precio + (rec.Precio * rec.Norma * rec.Incremento) ;
             } else {         
               precio = precio + (rec.Precio * rec.Norma);
             }   
-                
-          } else{
+                 
+          };
+          
+          if(rec.Tipo == "1" || rec.Tipo == "S"){   
+            materiales.push(rec);
+          }    
+        });  
+        
+       console.log('el precio', precio);
+
+        // Para el renglón actual ponerle sin materiales
+        // primero hay que quitarle los materiales
+        const precioActual = renglon.IDRecurso ? (renglon.precioRecurso ?? renglon.precio) : renglon.precio;
+        const precioRecursoActual = renglon.IDRecurso ? renglon.precioRecurso : null;
+
+        await actualizarRenglonObra(
+          db,
+          renglon.asignacion_id,
+          renglon.obra_id,
+          renglon.objetodeobra_id,
+          renglon.IDSubEtapa,
+          renglon.cantidad,
+          precio,
+          precio,
+          `Recurso Descompuesto con ${materiales.length} Suministros`,
+          renglon.IDRecurso,
+          renglon.um,
+          renglon.descripcion,
+          0
+        );
+        // agregar los suministros a la lista de cantidades
+        for (const rec of materiales) {
+         console.log('Material: ', rec)
+            await agregarRCalObra(
+              db,
+              renglon.obra_id,
+              renglon.IDSubEtapa,
+              renglon.objetodeobra_id,
+              renglon.IDRVariante,
+              renglon.cantidad * rec.Norma,
+              renglon.precio,
+              rec.Precio, //Precio del Recurso
+              null, // observaciones
+              rec.IDRecurso,
+              rec.UM,
+              rec.Recurso,
+              '1' // conMateriales
+            );
+          
+        }
+        
+        cargarInicial();
+
+       Alert.alert(
+            'Descomposición Completada',
+            `Recurso Descompuesto con ${materiales.length} Suministros`,
+            [{ text: 'OK' }]
+          );
+
+
+    
+    return;
+  };
+
+
+
+  /**
+   } else{
            // console.log('REC MATERIAL: ', rec);
             suministros.push([
               renglon.obra_id ,
@@ -656,17 +729,7 @@ export default function PreliminaresScreen() {
         });
         
         cargarInicial();
-
-       Alert.alert(
-            'Descomposición Completada',
-            `Recurso Descompuesto con ${suministros.length} Suministros`,
-            [{ text: 'OK' }]
-          );
-
-
-    
-    return;
-  };
+   */
 
   const exportarListado = async (destino) => {
     setExportando(true);

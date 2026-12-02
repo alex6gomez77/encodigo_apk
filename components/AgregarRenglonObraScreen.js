@@ -35,11 +35,19 @@ export default function AgregarRenglonObraScreen() {
   // Parámetros de navegación
   const renglonId = Array.isArray(params.id) ? params.id[0] : params.id; 
   const listadodecantidadesID = Array.isArray(params.listadodecantidadesID) ? params.listadodecantidadesID[0] : params.listadodecantidadesID;
-  //const conMateriales = String(params.conMateriales) === 'true';
-  
+  const refrescar = String(params.refrescar) === 'true';
+
   const { licenciaEstado } = useLicencia();
   const { selectedSuministro, setSelectedSuministro } = useSuministroSelection();
   const { selectedObjeto, setSelectedObjeto } = useObjetoSelection();
+
+  // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
+  useEffect(() => {
+    if (refrescar) {
+      datosCargadosRef.current = false;
+      // La carga se disparará automáticamente por el useEffect que depende de renglon/renglonAsignado
+    }
+  }, [refrescar]);
 
   // Estados de datos
   const [renglon, setRenglon] = useState(null);
@@ -315,7 +323,7 @@ export default function AgregarRenglonObraScreen() {
     objetoModificadoRef.current = true; // <--- Agrega esta línea
     router.push({
       pathname: '/Objetos',
-      params: { seleccion: 'true' },
+      params: { seleccion: 'true', origen: 'agregar-renglon' },
     });
   };
 

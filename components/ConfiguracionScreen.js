@@ -10,11 +10,19 @@ export default function ConfiguracionScreen() {
     { icon: 'users', label: 'Clientes', color: '#192f6a', ruta: '/Clientes' },
     { icon: 'boxes', label: 'Suministros', color: '#192f6a', ruta: '/Suministros' },
     { icon: 'id-badge', label: 'Cargos', color: '#192f6a', ruta: '/Cargos' },
-    { icon: 'clipboard-list', label: 'Objetos de Obra', color: '#192f6a', ruta: '/Objetos' },
+    { icon: 'clipboard-list', label: 'Objetos de Obra', color: '#192f6a', origen: 'configuracion' },
     { icon: 'sliders-h', label: 'Generales', color: '#192f6a', ruta: '/Generales' },
     { icon: 'key', label: 'Licencia', color: '#192f6a', ruta: '/Licencia' },
     { icon: 'signature', label: 'Firmas', color: '#192f6a', ruta: '/Firmas' },
   ];
+
+  const navegar = (opcion) => {
+    if (opcion.ruta) {
+      router.push(opcion.ruta);
+    } else if (opcion.origen) {
+      router.push({ pathname: '/Objetos', params: { origen: opcion.origen } });
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -22,12 +30,10 @@ export default function ConfiguracionScreen() {
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {opciones.map((opcion, index) => (
-          <Link key={index} href={opcion.ruta} asChild>
-            <Pressable style={styles.boton}>
-              <FontAwesome5 name={opcion.icon} size={28} color={opcion.color} />
-              <Text style={styles.botonTexto}>{opcion.label}</Text>
-            </Pressable>
-          </Link>
+          <Pressable key={index} onPress={() => navegar(opcion)} style={styles.boton}>
+            <FontAwesome5 name={opcion.icon} size={28} color={opcion.color} />
+            <Text style={styles.botonTexto}>{opcion.label}</Text>
+          </Pressable>
         ))}
       </ScrollView>
     </View>
