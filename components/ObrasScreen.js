@@ -615,7 +615,7 @@ const exportarListado = async (destino) => {
    //Perfil
     const data = {
       obra1: fObra,
-      costo: '$ ' + Number(precioObra ?? 0).toFixed(4),
+      costo: '$ ' + Number(obraData.precio ?? 0).toFixed(4),
       perfil: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
       elaboradopor: obraData.nombreelaborado || '',
       cargoelaboradopor: obraData.cargoelaborado || '',
