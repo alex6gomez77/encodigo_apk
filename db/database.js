@@ -901,7 +901,7 @@ export const reordenarRenglones = async (db, obraId, renglonesOrdenados) => {
 };
 
 
-
+/*
 export const actualizarPrecioObra = async (db, obraId) => {
 
   const asignados = await obtenerRenglonesAsignados(db, obraId);
@@ -925,7 +925,66 @@ export const actualizarPrecioObra = async (db, obraId) => {
   );
 
   return Precio
+};
+*/
 
+export const actualizarPrecioObra = async (db, obraId) => {
+  // 1. Obtenemos todos los renglones asignados a la obra
+  const asignados = await obtenerRenglonesAsignados(db, obraId);
+
+  let precioTotalObra = 0;
+
+  for (const renglon of asignados) {
+    // Determinamos si el renglón incluye materiales (cm) o no
+    const conMateriales = Number(renglon.cm) === 1;
+    
+    // Obtenemos el incremento del perfil salarial. Si no viene en el renglón, asumimos 1.
+    // Nota: Asumimos que obtenerRenglonesAsignados ya hace el JOIN con perfilsalarial y trae 'Incremento'.
+    const incremento = Number(renglon.Incremento ?? 1);
+
+    let precioUnitario = 0;
+
+    // Lógica de cálculo:
+    // Si el renglón tiene un suministro asociado (IDRecurso no es nulo y no es un RC principal)
+    if (renglon.IDRecurso && renglon.precioRecurso !== null) {
+      // Para suministros, a veces el precio ya incluye todo, o se calcula a partir de sus componentes
+      // Si el suministro viene de un desglose, usamos su precioRecurso directamente (o aplicamos incremento si es MO)
+      // Aquí asumimos que precioRecurso ya es el precio final del suministro.
+      precioUnitario = Number(renglon.precioRecurso);
+    } else {
+      // Si es un Renglón Constructivo (RC) principal o un renglón simple:
+      // Calculamos su precio usando los Costos Directos
+      const cdManoObra = Number(renglon.CDManoObra ?? 0);
+      const cdEquipos = Number(renglon.CDUsoEquipos ?? 0);
+      const cdMateriales = Number(renglon.CDMateriales ?? 0);
+
+      // Aplicamos el incremento SOLO a la mano de obra
+      const costoManoObraAjustado = cdManoObra * incremento;
+
+      if (conMateriales) {
+        precioUnitario = costoManoObraAjustado + cdEquipos + cdMateriales;
+      } else {
+        precioUnitario = costoManoObraAjustado + cdEquipos;
+      }
+
+      // Si por alguna razón los CD no están (vienen en 0), usamos el precio base guardado como fallback
+      if (precioUnitario === 0 && renglon.precio) {
+        precioUnitario = Number(renglon.precio);
+      }
+    }
+
+    // Sumamos al total de la obra
+    precioTotalObra += Number(renglon.cantidad ?? 0) * precioUnitario;
+  }
+
+  // 2. Actualizamos el precio total en la tabla de obras
+  await db.runAsync(
+    `UPDATE obras SET precio = ? WHERE id = ?`,
+    [precioTotalObra, obraId]
+  );
+
+  return precioTotalObra;
+};
   /**
    "IDRVariante": "041424", 
 "IDRecurso": "0002204345", 
@@ -980,7 +1039,7 @@ export const actualizarPrecioObra = async (db, obraId) => {
 "umedicion": "m3"
 
    */
-};
+
 
 
 

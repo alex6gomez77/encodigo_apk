@@ -377,8 +377,6 @@ export default function AgregarRenglonObraScreen() {
       const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
       
 
-       console.log('Los Valores: ',  precioSuministro , precioRC, precioUnitario, precioTotal);
-
 
       if (esEdicion && renglonAsignado) {
         await actualizarRenglonObra(
@@ -429,7 +427,7 @@ export default function AgregarRenglonObraScreen() {
       if (irAPreliminares) {
         router.push({
           pathname: '/Preliminares',
-          params: { obraId: String(obraseleccionado.id) },
+          params: { obraId: String(obraseleccionado.id), refrescar: 'true' },
         });
       } else {
         cerrar();

@@ -408,7 +408,6 @@ export default function ObrasScreen() {
           editarId
         );
         await actualizarPrecioObra(db, editarId); 
-        console.log('Precio', Precio);
         Alert.alert('Éxito', 'Obra actualizada correctamente.');
       } else {
         let obraId;
@@ -640,7 +639,6 @@ const exportarListado = async (destino) => {
       const etapasMap = new Map();
 
       /*
-      console.log(renglonesFiltrados);
       renglonesFiltrados.forEach(f => {
         const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
         
@@ -954,7 +952,6 @@ const exportarListado = async (destino) => {
 /**
  * 
  const exportarListado = async (destino) => {
-  console.log('Iniciando exportación del listado de cantidades...');
   setExportando(true);
   setExportacionMensaje('');
   setExportacionError('');

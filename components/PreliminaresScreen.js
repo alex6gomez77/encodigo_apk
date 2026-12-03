@@ -200,7 +200,6 @@ export default function PreliminaresScreen() {
   const cargarInicial = useCallback(
     async (estaActiva = () => true) => {
       try {
-        console.log('estamos crgando Preliminares');
         const primeros = await obtenerRenglonesFiltrados(db, TABLA_ID, LIMITE, 0);
         
         const total = await contarRenglonesFiltrados(db, TABLA_ID);
@@ -240,7 +239,7 @@ export default function PreliminaresScreen() {
   // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
   useEffect(() => {    
     if (String(refrescar) === 'true') {
-   //   cambiarTodosRCaNuevoObjeto();
+      cargarInicial();
     }
   }, [refrescar, cargarInicial]);
 
@@ -282,6 +281,7 @@ export default function PreliminaresScreen() {
     cambiarTodosRCaNuevoObjeto();
   }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id, refrescar]);
 
+  // Siempre recargar al entrar a la pantalla (useFocusEffect)
   useFocusEffect(
     useCallback(() => {
       let estaActiva = true;
@@ -311,6 +311,8 @@ export default function PreliminaresScreen() {
         }
       };
 
+      // No await aquí: useFocusEffect callback debe ser síncrono.
+      // La función async se ejecuta en segundo plano y usa estaActiva para evitar actualizaciones después del unmount.
       procesarCambioYRecargar();
 
       return () => {
@@ -656,8 +658,8 @@ export default function PreliminaresScreen() {
           renglon.objetodeobra_id,
           renglon.IDSubEtapa,
           renglon.cantidad,
-          precioActual,
-          precioRecursoActual,
+          precio,
+          precio,
           `Recurso Descompuesto con ${materiales.length} Suministros`,
           renglon.IDRecurso,
           renglon.um,

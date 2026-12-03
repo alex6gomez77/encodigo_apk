@@ -103,7 +103,6 @@ export default function ObjetosScreen() {
     try {
       await establecerObjetodeobraActivo(db, id);
       cargarObjetos();
-      console.log('origen', origen);
       if (seleccion) {
         const objeto = objetos.find(item => String(item.id) === String(id));
         if (objeto) setSelectedObjeto(objeto);
