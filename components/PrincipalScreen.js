@@ -109,7 +109,7 @@ export default function PrincipalScreen() {
           >
           <Link href="/Configuracion" asChild>
             <Pressable style={{alignItems: 'center'}}>
-            <FontAwesome5 name="sliders-h" size={30} color="#192f6a" />
+            <FontAwesome5 name="cogs" size={30} color="#192f6a" />
             <Text 
               style={styles.cabecera}
               adjustsFontSizeToFit
@@ -284,12 +284,7 @@ export default function PrincipalScreen() {
      
       <Link href="/About" style={{ color: '#3b5998', fontSize: 14 }} >
       <FontAwesome5 name="info-circle" size={14} color="#3b5998" /> Acerca de...
-      </Link>
-     
-      <Link href="/Configuracion" style={{ color: '#3b5998', fontSize: 14, marginLeft: '10%' }} >
-      <FontAwesome5 name="cogs" size={14} color="#3b5998" /> Configuración
-      </Link>
-     
+      </Link>      
      </View> 
     </View>
   );

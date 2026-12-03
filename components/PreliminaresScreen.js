@@ -44,6 +44,7 @@ import {
   actualizarOrdenRenglon,
   reordenarRenglones,
   actualizarRenglonObra,
+  actualizarPrecioObra,
 } from '../db/database.js';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -169,6 +170,7 @@ export default function PreliminaresScreen() {
       
       // Recargar los renglones asignados
       const actualizados = await obtenerRenglonesAsignados(db, idObra);
+      
       setRenglonesAsignados(actualizados);
       setRenglonesOrdenados(actualizados);
       setOrdenCambiado(false);
@@ -198,7 +200,9 @@ export default function PreliminaresScreen() {
   const cargarInicial = useCallback(
     async (estaActiva = () => true) => {
       try {
+        console.log('estamos crgando Preliminares');
         const primeros = await obtenerRenglonesFiltrados(db, TABLA_ID, LIMITE, 0);
+        
         const total = await contarRenglonesFiltrados(db, TABLA_ID);
         const elFiltro = await db.getFirstAsync(
           'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
@@ -210,7 +214,7 @@ export default function PreliminaresScreen() {
         const asignados =
           obra?.id != null ? await obtenerRenglonesAsignados(db, obra.id) : [];
         if (!estaActiva()) return;
-
+       
         setLaObra(obra ?? {});
         setTodos(total);
         setRenglones(primeros);
@@ -219,6 +223,7 @@ export default function PreliminaresScreen() {
         setCadenafiltro(elFiltro?.filtro ?? '');
         setFiltroVisible(Boolean(elFiltro?.valor));
         setRenglonesAsignados(asignados);
+
       } catch (error) {
         if (estaActiva()) {
           const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -233,9 +238,9 @@ export default function PreliminaresScreen() {
   );
 
   // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
-  useEffect(() => {
+  useEffect(() => {    
     if (String(refrescar) === 'true') {
-      cargarInicial();
+   //   cambiarTodosRCaNuevoObjeto();
     }
   }, [refrescar, cargarInicial]);
 
@@ -275,7 +280,7 @@ export default function PreliminaresScreen() {
     };
 
     cambiarTodosRCaNuevoObjeto();
-  }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id]);
+  }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id, refrescar]);
 
   useFocusEffect(
     useCallback(() => {
@@ -468,6 +473,7 @@ export default function PreliminaresScreen() {
             try {
               await eliminarObjetosDeLaObra(db, laObra.id, objeto.objetodeobra_id);
               setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
+              await actualizarPrecioObra(db, laObra.id);
             } catch (error) {
               Alert.alert(
                 'Error',
@@ -493,6 +499,7 @@ export default function PreliminaresScreen() {
             try {
               await eliminarRenglonAsignado(db, laObra.id, renglon.asignacion_id);
               setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
+               await actualizarPrecioObra(db, laObra.id);
             } catch (error) {
               const detalle =
                 error instanceof Error ? error.message : JSON.stringify(error);
@@ -626,21 +633,16 @@ export default function PreliminaresScreen() {
         const materiales = [];
 
         recursos.forEach(rec => {  
-          if(rec.Tipo != "1" && rec.Tipo != "S"){ // si es un material no se suma al precio
-            if(rec.Tipo == "2" || rec.Tipo == "N"){         
-              precio = precio + (rec.Precio * rec.Norma * rec.Incremento) ;
-            } else {         
-              precio = precio + (rec.Precio * rec.Norma);
-            }   
-                 
-          };
           
-          if(rec.Tipo == "1" || rec.Tipo == "S"){   
+          if(rec.Tipo == "1" || rec.Tipo == "S" || rec.Tipo == "J"){ 
             materiales.push(rec);
-          }    
+          }  else if(rec.Tipo == "2" || rec.Tipo == "N"){ 
+            precio = precio + (rec.Precio * rec.Norma * rec.Incremento) ;
+          } else {     
+            precio = precio + (rec.Precio * rec.Norma);
+          }              
         });  
         
-       console.log('el precio', precio);
 
         // Para el renglón actual ponerle sin materiales
         // primero hay que quitarle los materiales
@@ -664,7 +666,6 @@ export default function PreliminaresScreen() {
         );
         // agregar los suministros a la lista de cantidades
         for (const rec of materiales) {
-         console.log('Material: ', rec)
             await agregarRCalObra(
               db,
               renglon.obra_id,
@@ -698,38 +699,7 @@ export default function PreliminaresScreen() {
 
 
 
-  /**
-   } else{
-           // console.log('REC MATERIAL: ', rec);
-            suministros.push([
-              renglon.obra_id ,
-              renglon.IDSubEtapa,
-              renglon.objetodeobra_id,
-              renglon.IDRVariante,
-              renglon.cantidad * rec.Norma,
-              rec.Precio,
-              null,
-              '',
-              rec.IDRecurso,
-              rec.UM,
-              rec.Recurso,
-              '1'
-            ]);
-          }    
-        });    
-
-        //Para el renglón actual ponerle sin materiales
-        //primero hay que quitarle los materiales
-
-        await actualizarRenglonObra(db, renglon.asignacion_id, renglon.obra_id, renglon.objetodeobra_id, renglon.IDSubEtapa, renglon.cantidad, renglon.precio, `Recurso Descompuesto con ${suministros.length} Suministros` , renglon.IDRecurso, renglon.um, renglon.descripcion, 0);
-        //agregar los suministros a la lista de cantidades
-
-        suministros.map( async sum => {
-          await agregarRCalObra(db, sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], sum[6], sum[7], sum[8], sum[9], sum[10], sum[11]);       
-        });
-        
-        cargarInicial();
-   */
+  
 
   const exportarListado = async (destino) => {
     setExportando(true);
@@ -1099,7 +1069,6 @@ export default function PreliminaresScreen() {
       ],
       copyToCacheDirectory: true,
     });
-    console.log('res: ', res.canceled, !res.assets, res.assets.length);
 
     if (res.canceled || !res.assets || res.assets.length === 0) {
       setImportando(false);
@@ -1183,7 +1152,6 @@ export default function PreliminaresScreen() {
         }
         valoresFila.push(valor);
       }
-      console.log('valoresFila: ',valoresFila);
       const filaTexto = valoresFila.join(' | ');
       if (filaTexto.includes('Descripción') || filaTexto.includes('Código')) {
         enCabecera = true;
@@ -1224,12 +1192,11 @@ export default function PreliminaresScreen() {
 
       datosRenglones.push({
         IDRVariante: codigoFinal,
-        RVariante: descripcion,
+        descripcion: descripcion,
         cantidad: cantidadNum,
         precio: precioNum,
         precioRecurso: null,
         IDRecurso: IDRecurso,
-        suministro_nombre: (valoresFila[2] || '').trim(),
         IDSubEtapa: (valoresFila[1] || '').trim(),
         um: umRaw,
         cm: (valoresFila[8] || '').trim()
@@ -1253,16 +1220,17 @@ export default function PreliminaresScreen() {
         renglon.cantidad,
         renglon.precio,
         renglon.precioRecurso,
-        `Renglón Importado el ${fecha} ${renglon.IDRecurso ? ', con el Suministro ' + suministro_nombre : ''}`,
+        `Renglón Importado el ${fecha} ${renglon.IDRecurso ? ', con el Suministro ' + renglon.descripcion : ''}`,
         renglon.IDRecurso,
         renglon.um || 'u',
-        renglon.RVariante,
+        renglon.descripcion,
         renglon.cm
       );
     }
 
     if (obraIdFinal) {
       setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
+      await actualizarPrecioObra(db, obraIdFinal);
     }
 
     // ✅ MOSTRAMOS LA VENTANA EMERGENTE CON EL RESUMEN
@@ -1697,58 +1665,7 @@ export default function PreliminaresScreen() {
         </View>
       </Modal>
 
-      {/* ===== MODAL IMPORTAR ===== 
-      <Modal
-        visible={importModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!importando) setImportModalVisible(false);
-        }}
-      >
-        <View style={styles.importModalOverlay}>
-          <View style={styles.importModalContainer}>
-            <Text style={styles.importModalTitle}>
-              Importar cantidades de objeto de obra
-            </Text>
-            <Text style={styles.importModalMessage}>
-              {importando
-                ? 'Procesando el archivo Excel...'
-                : importacionError ||
-                  importacionMensaje ||
-                  'Selecciona un archivo Excel (.xlsx) para importar.'}
-            </Text>
-            {!importando && !importacionError && !importacionMensaje && (
-              <View style={styles.importModalActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setImportModalVisible(false);
-                    importarCantidadesObjeto(objetoImportando);
-                  }}
-                  style={[styles.importModalButton, styles.importSaveButton]}
-                >
-                  <Text style={styles.importModalButtonText}>
-                    Seleccionar archivo Excel
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-            {!importando && (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setImportModalVisible(false)}
-                style={styles.importModalCancel}
-              >
-                <Text style={styles.importModalCancelText}>
-                  {importacionError || importacionMensaje ? 'Cerrar' : 'Cancelar'}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-      </Modal>
-*/}
+     
       {/* ===== MODAL DETALLE DEL RENGLÓN ===== */}
       <Modal
         visible={modalDetalleVisible}

@@ -23,6 +23,7 @@ import {
   cantidadRenglonesAsignados,
   obtenerRenglonPorId,
   obtenerRenglonAsignadoAlLCPorId,
+  actualizarPrecioObra,
 } from '../db/database';
 
 const LIMITE = 50;
@@ -411,7 +412,10 @@ export default function AgregarRenglonObraScreen() {
           nombreRecurso,
           conMateriales
         );
+        //Actualizar el Precio dela Obra en obras
       }
+
+      await actualizarPrecioObra(db, obraId);
 
       setSelectedSuministro(null);
       setSelectedObjeto(null); 

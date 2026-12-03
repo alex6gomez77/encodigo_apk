@@ -31,7 +31,7 @@ import CryptoJS from 'crypto-js';
 //import PizZip from 'pizzip';
 //import Docxtemplater from 'docxtemplater';
 import { Buffer } from 'buffer';
-import { actualizarFiltro, contarObrasFiltradas, eliminarFiltro, establecerObraActiva, obtenerObras, obtenerObrasFiltradas, obtenerRenglonesAsignados } from '../db/database';
+import { actualizarFiltro, actualizarPrecioObra, contarObrasFiltradas, eliminarFiltro, establecerObraActiva, obtenerObras, obtenerObrasFiltradas, obtenerRenglonesAsignados } from '../db/database';
 global.Buffer = global.Buffer || Buffer;
 
 
@@ -407,6 +407,8 @@ export default function ObrasScreen() {
           ...parametros,
           editarId
         );
+        await actualizarPrecioObra(db, editarId); 
+        console.log('Precio', Precio);
         Alert.alert('Éxito', 'Obra actualizada correctamente.');
       } else {
         let obraId;
@@ -426,7 +428,7 @@ export default function ObrasScreen() {
             `UPDATE generales SET obra_activa = ?`, [obraId]
           );
 
-          
+          await actualizarPrecioObra(db, obraId); 
         });
         Alert.alert('Éxito', 'Obra agregada correctamente.');
       }
@@ -1749,7 +1751,7 @@ const exportarListado = async (destino) => {
             <View style={{ flexDirection: 'row',  gap: 2, marginTop: 4, marginBottom: 2 }}>
               <View style={{ alignItems: 'center', flex: 1, minWidth: 60 }}>
                 <Text style={{ fontSize: 14, color: '#666' }}>Precio</Text>
-                <Text style={{ fontSize: 14, fontWeight: 'bold' }}>  ${Number(obra.precio_asignado ?? 0).toFixed(2)}</Text>
+                <Text style={{ fontSize: 14, fontWeight: 'bold' }}>  ${Number(obra.precio ?? 0).toFixed(2)}</Text>
               </View>
                <View style={{ alignItems: 'center', flex: 1, minWidth: 60  }}>
                 <Text style={{ fontSize: 14, color: '#666' }}>Objetos</Text>

@@ -892,6 +892,87 @@ export const reordenarRenglones = async (db, obraId, renglonesOrdenados) => {
 
 
 
+export const actualizarPrecioObra = async (db, obraId) => {
+
+  const asignados = await obtenerRenglonesAsignados(db, obraId);
+
+  let Precio = 0;
+  for (const renglon of asignados) {
+    if(!renglon.IDRecurso){
+       Precio += renglon.cantidad * renglon.precio;
+    } else {
+      Precio += renglon.cantidad * renglon.precioRecurso;
+    }   
+  }
+
+  //update
+  db.runAsync(
+    `UPDATE obras SET 
+    precio = ?
+    WHERE id = ?
+    `,
+    [Precio, obraId]
+  );
+
+  return Precio
+
+  /**
+   "IDRVariante": "041424", 
+"IDRecurso": "0002204345", 
+"IDSubEtapa": "1101", 
+"UM": "m3", 
+"cantidad": 10, 
+"perfilsalarial_id": 6, 
+"precio": 206.51073319999998, 
+"precioRecurso": 206.51073319999998, 
+"suministro_nombre": "HORMIGON 250KG/CM2 100% GRAVIL.HECH.OBRA C/HORM.ESTAC.", 
+"suministro_precio": 2423.779, 
+"suministro_unidad": 
+"m3", 
+"um": "m3", 
+"umedicion": "m3"
+
+
+"IDRVariante": "041424", 
+"IDRecurso": "3999990000", 
+"IDSubEtapa": "1101", 
+"UM": "m3", 
+"cantidad": 2.283, 
+"objetodeobra": "Caseta de Vigilancia", 
+"objetodeobra_id": 2, 
+"obra_id": 21, 
+"observaciones": null, 
+"orden": 2, 
+"perfilsalarial_id": 6, 
+"precio": 171.9, 
+"precioRecurso": 2.8, 
+"suministro_nombre": "AGUA POTABLE", 
+"suministro_precio": 2.8, 
+"suministro_tipo": "MATERIALES", 
+"suministro_unidad": "m3", 
+"um": "m3", 
+"umedicion": "m3"
+
+
+
+"IDRVariante": "041424", 
+"IDRecurso": null, 
+"UM": "m3", 
+"cantidad": 10, 
+"perfilsalarial_id": 1, 
+"precio": 58.49999999999999, 
+"precioRecurso": 0, 
+"suministro_nombre": null, 
+"suministro_precio": null, 
+"suministro_tipo": null, 
+"suministro_unidad": null, 
+"um": "m3", 
+"umedicion": "m3"
+
+   */
+};
+
+
 
 //SUMINISTROS
 
