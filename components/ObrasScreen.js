@@ -639,6 +639,8 @@ const exportarListado = async (destino) => {
       // Agrupar por Etapa
       const etapasMap = new Map();
 
+      /*
+      console.log(renglonesFiltrados);
       renglonesFiltrados.forEach(f => {
         const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
         
@@ -649,48 +651,110 @@ const exportarListado = async (destino) => {
           });
         }
 
-        const cantidad = Number(f.cantidad ?? 0);
-        const precio = Number(f.precio ?? 0);
-        const importe = cantidad * precio;
-        const precioRecurso = Number(f.precioRecurso ?? 0);
-        const importeRecurso = cantidad * precioRecurso;
-        // ✅ Lógica para detectar si hay suministro
-        // Si en tu base de datos el campo que indica el suministro (ej. f.IDRecurso o f.suministro_nombre) está vacío o es null, entonces no hay suministro.
-        const tieneSuministro = !!(f.IDRecurso || f.suministro_nombre);
+              // Dentro del forEach de renglonesFiltrados:
 
-        // Si tiene suministro, preparamos sus datos
-        const suministroData = tieneSuministro ? {
-          codigo_sm: f.IDRecurso ?? '',
-          descripcion_sm: f.Recurso ?? f.suministro_nombre ?? '',
-          // ✅ Duplicamos los valores del renglón constructivo
-          c_sm: cantidad.toFixed(2),
-          u_sm: f.um ?? '',
-          p_sm: '$ ' + precioRecurso.toFixed(2),
-          i_sm: '$ ' + importeRecurso.toFixed(2),
-        } : null;
+      const cantidad = Number(f.cantidad ?? 0);
+      const precio = Number(f.precio ?? 0);
+      const importe = cantidad * precio;
+      
+      const precioRecurso = Number(f.precioRecurso ?? 0);
+      const importeRecurso = cantidad * precioRecurso;
 
+      const tieneSuministro = !!(f.IDRecurso || f.suministro_nombre);
 
-           
-                // Estructura del renglón individual
+      const suministroData = tieneSuministro ? {
+        codigo_sm: f.IDRecurso ? String(f.IDRecurso) : '',
+        descripcion_sm: f.Recurso ?? f.suministro_nombre ?? '',
+        c_sm: cantidad.toFixed(2),
+        u_sm: f.um ?? '',
+        p_sm: precioRecurso.toFixed(2), // Sin el "$" aquí, el símbolo va en el Word
+        i_sm: importeRecurso.toFixed(2),
+      } : null;
+
+      etapasMap.get(etapaKey).renglones.push({
+        codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
+        seccion: f.SobreGrupo ?? '',
+        codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
+        capitulo: f.Grupo ?? '',
+        codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
+        subcapitulo: f.SubGrupo ?? '',
+        
+        codigo_rc: f.IDRVariante ? String(f.IDRVariante) : '',
+        descripcion_rc: f.RVariante ?? f.descripcion ?? '',
+        c_rc: cantidad.toFixed(2),
+        u_rc: f.um ?? '',
+        p_rc: precio.toFixed(2),
+        i_rc: importe.toFixed(2),
+        
+        suministro: suministroData // Si es null, Word ocultará la fila
+      });
+      });
+      */
+
+            // En lugar de iterar todos, primero separamos los RC principales y sus suministros
+      // Consideramos RC principal a los que NO tienen desglozado_padre_id
+      const renglonesPrincipales = renglonesFiltrados.filter(r => !r.desglozado_padre_id);
+      
+      // Agrupamos los suministros por el ID de su padre
+      const suministrosPorPadre = {};
+      renglonesFiltrados.filter(r => r.desglozado_padre_id).forEach(sm => {
+        const padreId = String(sm.desglozado_padre_id);
+        if (!suministrosPorPadre[padreId]) suministrosPorPadre[padreId] = [];
+        suministrosPorPadre[padreId].push(sm);
+      });
+
+      renglonesPrincipales.forEach(f => {
+        const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
+        
+        if (!etapasMap.has(etapaKey)) {
+          etapasMap.set(etapaKey, {
+            etapa: etapaKey,
+            renglones: []
+          });
+        }
+
+        const cantidadRC = Number(f.cantidad ?? 0);
+        const precioRC = Number(f.precio ?? 0);
+        const importeRC = cantidadRC * precioRC;
+
+        // Buscamos los suministros de este RC
+        const suministrosDeEsteRC = suministrosPorPadre[String(f.id)] || [];
+
+        // Preparamos el arreglo de suministros para docxtemplater
+        const suministrosData = suministrosDeEsteRC.map(sm => {
+          const cantSum = Number(sm.cantidad ?? 0);
+          const precioSum = Number(sm.precioRecurso ?? sm.precio ?? 0);
+          const impSum = cantSum * precioSum;
+
+          return {
+            codigo_sm: sm.IDRecurso ? String(sm.IDRecurso) : '',
+            descripcion_sm: sm.suministro_nombre ?? sm.descripcion ?? '',
+            c_sm: cantSum.toFixed(2),
+            u_sm: sm.um ?? '',
+            p_sm: precioSum.toFixed(2),
+            i_sm: impSum.toFixed(2),
+          };
+        });
+
         etapasMap.get(etapaKey).renglones.push({
           // Jerarquía
-          codigo_sc: f.IDSobreGrupo ?? '',
+          codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
           seccion: f.SobreGrupo ?? '',
-          codigo_cp: f.IDGrupo ?? '',
+          codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
           capitulo: f.Grupo ?? '',
-          codigo_sb: f.IDSubGrupo ?? '',
+          codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
           subcapitulo: f.SubGrupo ?? '',
           
-          // Datos del Renglón
-          codigo_rc: f.IDRVariante ?? '',
+          // Datos del Renglón Constructivo
+          codigo_rc: f.IDRVariante ? String(f.IDRVariante) : '',
           descripcion_rc: f.RVariante ?? f.descripcion ?? '',
-          c_rc: cantidad.toFixed(2),
+          c_rc: cantidadRC.toFixed(2),
           u_rc: f.um ?? '',
-          p_rc: '$ ' + precio.toFixed(2),
-          i_rc: '$ ' + importe.toFixed(2),
+          p_rc: precioRC.toFixed(2),
+          i_rc: importeRC.toFixed(2),
           
-          // ✅ Aquí inyectamos el suministro (o null si no hay)
-          suministro: suministroData
+          // ✅ Enviamos el arreglo de suministros (vacío si no tiene)
+          suministros: suministrosData
         });
       });
 
@@ -887,7 +951,231 @@ const exportarListado = async (destino) => {
     return encrypted.toString();
   };
 
+/**
+ * 
+ const exportarListado = async (destino) => {
+  console.log('Iniciando exportación del listado de cantidades...');
+  setExportando(true);
+  setExportacionMensaje('');
+  setExportacionError('');
 
+  try {
+    const obra_id = obraId;
+
+    // ─────────────────────────────────────────────
+    // 1. Consultas a la base de datos
+    // ─────────────────────────────────────────────
+    const obraData = await db.getFirstAsync(`
+      SELECT obras.*, clientes.cliente
+      FROM obras
+      LEFT JOIN clientes ON clientes.id = obras.cliente_id
+      WHERE obras.id = ?
+    `, [obra_id]);
+
+    if (!obraData) {
+      throw new Error('No se encontró la obra solicitada.');
+    }
+
+    const losObjetosdeObra = await db.getAllAsync(`
+      SELECT
+        listadodecantidades.objetodeobra_id,
+        objetosdeobras.objetodeobra,
+        SUM(listadodecantidades.precio * listadodecantidades.cantidad) AS subtotal
+      FROM listadodecantidades
+      INNER JOIN objetosdeobras ON objetosdeobras.id = listadodecantidades.objetodeobra_id
+      WHERE listadodecantidades.obra_id = ?
+      GROUP BY listadodecantidades.objetodeobra_id
+    `, [obra_id]);
+
+    const listadeCantidades = await db.getAllAsync(`
+      SELECT
+        listadodecantidades.*,
+        rvariantes.RVariante,
+        subgrupos.IDSubGrupo, subgrupos.SubGrupo,
+        grupos.IDGrupo, grupos.Grupo,
+        sobregrupos.IDSobreGrupo, sobregrupos.SobreGrupo,
+        subetapas.IDSubEtapa, subetapas.SubEtapa
+      FROM listadodecantidades
+      LEFT JOIN rvariantes ON rvariantes.IDRVariante = listadodecantidades.IDRVariante
+      LEFT JOIN subgrupos ON subgrupos.IDSubGrupo = rvariantes.IDSubGrupo
+      LEFT JOIN grupos ON grupos.IDGrupo = subgrupos.IDGrupo
+      LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo
+      LEFT JOIN subetapas ON subetapas.IDSubEtapa = listadodecantidades.IDSubEtapa
+      WHERE listadodecantidades.obra_id = ?
+    `, [obra_id]);
+
+    // ─────────────────────────────────────────────
+    // 2. Datos de cabecera (Adaptados a tu plantilla)
+    // ─────────────────────────────────────────────
+    const fCodigo = obraData.codigo || '';
+    const fObra = obraData.obra || '';
+    const hoy = new Date();
+    const fecha1 = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+   
+    // Calculamos el costo total para la cabecera
+    const costoTotalObra = losObjetosdeObra.reduce((acc, obj) => acc + Number(obj.subtotal ?? 0), 0);
+
+    const data = {
+      obra1: fObra,
+      costo: costoTotalObra.toFixed(2), // Para {costo} en la cabecera
+      perfil: obraData.perfil || 'N/A', // Asumiendo que tienes un campo 'perfil' en obras. Si no, pon un texto fijo.
+      elaboradopor: obraData.nombreelaborado || '',
+      cargoelaboradopor: obraData.cargoelaborado || '',
+      aprobadopor: obraData.nombreaprobado || '',
+      cargoaprobadopor: obraData.cargoaprobado || '',
+      fecha1: fecha1
+    };
+
+    // ─────────────────────────────────────────────
+    // 3. Agrupar datos: Objetos -> Etapas -> Renglones
+    // ─────────────────────────────────────────────
+    const objetosdeObras = losObjetosdeObra.map(objetodeobra => {
+      const renglonesFiltrados = listadeCantidades.filter(
+        f => String(f.objetodeobra_id) === String(objetodeobra.objetodeobra_id)
+      );
+
+      const etapasMap = new Map();
+
+      renglonesFiltrados.forEach(f => {
+        const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
+        
+        if (!etapasMap.has(etapaKey)) {
+          etapasMap.set(etapaKey, {
+            etapa: etapaKey,
+            renglones: []
+          });
+        }
+
+        const cantidad = Number(f.cantidad ?? 0);
+        const precio = Number(f.precio ?? 0);
+        const importe = cantidad * precio;
+
+        // ¿Tiene suministro?
+        const tieneSuministro = !!(f.IDRecurso || f.suministro_nombre);
+        
+        const suministroData = tieneSuministro ? {
+          codigo_sm: f.IDRecurso ?? '',
+          descripcion_sm: f.Recurso ?? f.suministro_nombre ?? '',
+          c_sm: cantidad.toFixed(2),  // ✅ Ahora usa c_sm
+          u_sm: f.um ?? '',           // ✅ Ahora usa u_sm
+          p_sm: precio.toFixed(2),    // ✅ Ahora usa p_sm
+          i_sm: importe.toFixed(2),   // ✅ Ahora usa i_sm
+        } : null;
+
+        etapasMap.get(etapaKey).renglones.push({
+          // Jerarquía
+          codigo_sc: f.IDSobreGrupo ?? '',
+          seccion: f.SobreGrupo ?? '',
+          codigo_cp: f.IDGrupo ?? '',
+          capitulo: f.Grupo ?? '',
+          codigo_sb: f.IDSubGrupo ?? '',
+          subcapitulo: f.SubGrupo ?? '',
+          
+          // Datos del Renglón (Adaptados a c_rc, u_rc, etc.)
+          codigo_rc: f.IDRVariante ?? '',
+          descripcion_rc: f.RVariante ?? f.descripcion ?? '',
+          c_rc: cantidad.toFixed(2),  // ✅ Ahora usa c_rc
+          u_rc: f.um ?? '',           // ✅ Ahora usa u_rc
+          p_rc: precio.toFixed(2),    // ✅ Ahora usa p_rc
+          i_rc: importe.toFixed(2),   // ✅ Ahora usa i_rc
+          
+          // Suministro
+          suministro: suministroData
+        });
+      });
+
+      return {
+        descripcion_oo: objetodeobra.objetodeobra,
+        importe_oo: Number(objetodeobra.subtotal ?? 0).toFixed(2),
+        etapas: Array.from(etapasMap.values()),
+      };
+    });
+
+    data.objetosdeobra = objetosdeObras;
+
+    // ─────────────────────────────────────────────
+    // 4. Generar el documento
+    // ─────────────────────────────────────────────
+    const asset = Asset.fromModule(require('../assets/listadodecantidades.docx'));
+    await asset.downloadAsync();
+    
+    const localUri = asset.localUri;
+    if (!localUri) throw new Error('No se pudo obtener la ruta local de la plantilla.');
+
+    const content = await FileSystem.readAsStringAsync(localUri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    const zip = new PizZip(new Uint8Array(Buffer.from(content, 'base64')));
+    const doc = new Docxtemplater(zip, {
+      paragraphLoop: true,
+      linebreaks: true,
+    });
+
+    doc.render(data);
+
+    const contenido = doc.getZip().generate({
+      type: 'base64',
+      compression: 'DEFLATE',
+    });
+
+    // ─────────────────────────────────────────────
+    // 5. Guardar o compartir
+    // ─────────────────────────────────────────────
+    const fileName = `obra_${fCodigo || 'sin_codigo'}.docx`;
+    const tipoArchivo = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+    if (destino === 'guardar' && Platform.OS === 'android') {          
+      const permiso = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+
+      if (!permiso.granted) {
+        setExportacionError('No se seleccionó una carpeta para guardar el archivo.');
+        return;
+      }
+
+      const uri = await FileSystem.StorageAccessFramework.createFileAsync(
+        permiso.directoryUri,
+        fileName,
+        tipoArchivo
+      );
+
+      await FileSystem.writeAsStringAsync(uri, contenido, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      
+      setExportacionMensaje('El documento se guardó satisfactoriamente.');
+      return;
+    }
+
+    const directorioCache = FileSystem.cacheDirectory;
+    if (!directorioCache) throw new Error('No está disponible la carpeta temporal.');
+
+    const uri = `${directorioCache}${fileName}`;
+
+    await FileSystem.writeAsStringAsync(uri, contenido, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    if (!(await Sharing.isAvailableAsync())) {
+      throw new Error('No hay una aplicación disponible para compartir.');
+    }
+
+    await Sharing.shareAsync(uri, {
+      mimeType: tipoArchivo,
+      dialogTitle: destino === 'guardar' ? 'Guardar documento' : 'Enviar listado',
+      UTI: 'org.openxmlformats.wordprocessingml.document',
+    });
+
+    setExportacionMensaje('Se abrió el menú para compartir el archivo.');
+
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    setExportacionError(`No se pudo generar el documento. ${detalle}`);
+  } finally {
+    setExportando(false);
+  }
+};
+ */
   
   
   const handleExportarObraWORD = async (obra) => {

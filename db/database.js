@@ -575,6 +575,12 @@ const columnasExistentes = await db.getAllAsync('PRAGMA table_info(obras)');
       if (!nombresListadode.has('orden')) {
         await db.execAsync('ALTER TABLE listadodecantidades ADD COLUMN orden INTEGER DEFAULT 0');
       }
+      if (!nombresListadode.has('desglozado')) {
+        await db.execAsync('ALTER TABLE listadodecantidades ADD COLUMN desglozado INTEGER DEFAULT 0');
+      }
+      if (!nombresListadode.has('desglozado_padre_id')) {
+        await db.execAsync('ALTER TABLE listadodecantidades ADD COLUMN desglozado_padre_id INTEGER');
+      }
     }
 
     await db.runAsync("UPDATE obras SET identidad = 'obra' WHERE identidad = 'servicio'");
@@ -739,6 +745,8 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
             listadodecantidades.observaciones,
             listadodecantidades.um,
             listadodecantidades.orden,
+            listadodecantidades.desglozado,
+            listadodecantidades.desglozado_padre_id,
             COALESCE(recursos.IDRecurso, listadodecantidades.IDRecurso) AS IDRecurso,
             objetosdeobras.objetodeobra,
             rvariantes.RVariante,
@@ -768,6 +776,8 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
      WHERE listadodecantidades.obra_id = ?
      ORDER BY 
               listadodecantidades.objetodeobra_id ASC,
+              COALESCE(listadodecantidades.desglozado_padre_id, listadodecantidades.id) ASC,
+              CASE WHEN listadodecantidades.desglozado = 1 THEN 0 ELSE 1 END ASC,
               COALESCE(listadodecantidades.orden, 999999) ASC,
               listadodecantidades.rowid ASC`,
     obraId

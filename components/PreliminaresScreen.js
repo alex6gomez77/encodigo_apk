@@ -656,15 +656,21 @@ export default function PreliminaresScreen() {
           renglon.objetodeobra_id,
           renglon.IDSubEtapa,
           renglon.cantidad,
-          precio,
-          precio,
+          precioActual,
+          precioRecursoActual,
           `Recurso Descompuesto con ${materiales.length} Suministros`,
           renglon.IDRecurso,
           renglon.um,
           renglon.descripcion,
           0
         );
-        // agregar los suministros a la lista de cantidades
+        // Marcar el renglón original como desglozado
+        await db.runAsync(
+          `UPDATE listadodecantidades SET desglozado = 1 WHERE id = ?`,
+          renglon.asignacion_id
+        );
+        // Agregar los suministros a la lista de cantidades con padre_id
+        const hijosCreados = [];
         for (const rec of materiales) {
             await agregarRCalObra(
               db,
@@ -673,15 +679,48 @@ export default function PreliminaresScreen() {
               renglon.objetodeobra_id,
               renglon.IDRVariante,
               renglon.cantidad * rec.Norma,
-              renglon.precio,
-              rec.Precio, //Precio del Recurso
+              rec.Precio,
+              rec.Precio, // precioRecurso
               null, // observaciones
               rec.IDRecurso,
               rec.UM,
               rec.Recurso,
-              '1' // conMateriales
+              '1', // conMateriales
+              null // orden se calculará abajo
             );
-          
+            // Obtener el ID del hijo recién creado (último insertado)
+            const hijo = await db.getFirstAsync(
+              `SELECT id FROM listadodecantidades 
+               WHERE obra_id = ? AND objetodeobra_id = ? AND desglozado_padre_id IS NULL 
+               ORDER BY id DESC LIMIT 1`,
+              [renglon.obra_id, renglon.objetodeobra_id]
+            );
+            if (hijo?.id) {
+              hijosCreados.push(hijo.id);
+              await db.runAsync(
+                `UPDATE listadodecantidades SET desglozado_padre_id = ? WHERE id = ?`,
+                renglon.asignacion_id,
+                hijo.id
+              );
+            }
+        }
+        // Recalcular órdenes: obtener todos los renglones del objetodeobra_id
+        // y reasignar orden secuencial asegurando que padre e hijos queden juntos
+        const todosRenglones = await db.getAllAsync(
+          `SELECT id, desglozado, desglozado_padre_id, orden FROM listadodecantidades 
+           WHERE obra_id = ? AND objetodeobra_id = ? 
+           ORDER BY COALESCE(desglozado_padre_id, id) ASC, 
+                    CASE WHEN desglozado = 1 THEN 0 ELSE 1 END ASC, 
+                    orden ASC, id ASC`,
+          [renglon.obra_id, renglon.objetodeobra_id]
+        );
+        let nuevoOrden = 0;
+        for (const r of todosRenglones) {
+          nuevoOrden++;
+          await db.runAsync(
+            `UPDATE listadodecantidades SET orden = ? WHERE id = ?`,
+            [nuevoOrden, r.id]
+          );
         }
         
         cargarInicial();
@@ -691,7 +730,6 @@ export default function PreliminaresScreen() {
             `Recurso Descompuesto con ${materiales.length} Suministros`,
             [{ text: 'OK' }]
           );
-
 
     
     return;
@@ -1459,7 +1497,10 @@ export default function PreliminaresScreen() {
                                                       )}
             }
               >
-                <View style={commonStyles.detallesItemContainer}>
+                <View style={[
+                  commonStyles.detallesItemContainer,
+                  item.desglozado === 1 ? { backgroundColor: '#fff3cd', borderLeftWidth: 4, borderLeftColor: '#ffc107' } : {}
+                ]}>
                   <View style={{ flex: 1, flexDirection: 'row' }}>
                     <Text style={styles.subetapa}>
                       Etapa: <Text style={{fontWeight: 'bold'}}> {item.IDSubEtapa || ''} </Text>{item.SubEtapa || ''}
