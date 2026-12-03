@@ -110,6 +110,7 @@ export default function PreliminaresScreen() {
   const { lalicencia, licenciaEstado } = useLicencia();
   const { selectedObjeto, setSelectedObjeto } = useObjetoSelection();
   const [objetoOrigenParaCambio, setObjetoOrigenParaCambio] = useState(null);
+  const [modoReducido, setModoReducido] = useState(false);
 
   const cambiarObjetoDeObra = async (item) => {
     if (!item.objetodeobra_id) {
@@ -358,6 +359,10 @@ export default function PreliminaresScreen() {
   function abrirModalFiltrado() {
     limpiarCampos();
     setModalVisible(true);
+  }
+
+  function toggleModoReducido() {
+    setModoReducido((prev) => !prev);
   }
 
   const ponerActivaLaObrayObjetodeobra = async (obraId, elObjetodeobra) => {
@@ -1321,6 +1326,16 @@ export default function PreliminaresScreen() {
         {laObra.obra ? laObra.obra.toUpperCase() : ''}
       </Text>
 
+      <Pressable
+        accessibilityLabel="Alternar modo reducido"
+        onPress={toggleModoReducido}
+        style={styles.botonModoReducido}
+      >
+        <Text style={styles.botonModoReducidoTexto}>
+          {modoReducido ? 'Modo Completo' : 'Modo Reducido'}
+        </Text>
+      </Pressable>
+
       <View style={styles.listModeContainer}>
         <View style={styles.assignedListTitle}>
           <Text>
@@ -1503,63 +1518,101 @@ export default function PreliminaresScreen() {
                   commonStyles.detallesItemContainer,
                   item.desglozado === 1 ? { backgroundColor: '#fff3cd', borderLeftWidth: 4, borderLeftColor: '#ffc107' } : {}
                 ]}>
-                  <View style={{ flex: 1, flexDirection: 'row' }}>
-                    <Text style={styles.subetapa}>
-                      Etapa: <Text style={{fontWeight: 'bold'}}> {item.IDSubEtapa || ''} </Text>{item.SubEtapa || ''}
-                    </Text>
-                  </View>
-
-                  <View style={styles.assignedLineHeader}>
-                    
-                    <Text
-                      style={styles.assignedHierarchy}
-                      numberOfLines={2}
-                      ellipsizeMode="tail"
-                    >
-                      {[item.SobreGrupo, item.Grupo, item.SubGrupo]
-                        .filter(Boolean)
-                        .join(' | ') || 'Sin jerarquía'}
-                    </Text>
-                  </View>
-                  <Text style={styles.assignedDescription}>
-                   <Text style={{fontWeight: 'bold'}}>
-                      {item.IDRVariante}
-                    </Text> {item.RVariante || 'Renglón sin descripción'}
-                  </Text>
-                  {!!item.cm && (
-                    <Text style={styles.assignedNotes}>
-                      Incluyecdo los Materiales
-                    </Text>
-                  )}
-                  {!!item.suministro_nombre && (
-                    <Text style={styles.suministroAsignado}>
-                      {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
-                    </Text>
-                  )}
-                  <View style={{ flex: 1, flexDirection: 'row',   justifyContent: 'space-between'}}>
-                    <Text style={styles.assignedPrice}>
-                      {Number(item.cantidad).toFixed(4)} x {item.um || ''}
-                    </Text>
-                    <View style={{ flexDirection: 'row'}}>
-                      <Text style={styles.assignedPrice}>
-                        Precio: ${item.IDRecurso ? Number(item.precioRecurso ?? 0).toFixed(2) : Number(item.precio ?? 0).toFixed(2)}
-                      </Text>
-                      <Text style={[styles.assignedPrice, {marginLeft: 10}]}>
-                        <Text>
-                        Costo: </Text>
-                        <Text >
-                        $
-                        {(
-                          (item.IDRecurso ? Number(item.precioRecurso ?? 0) : Number(item.precio ?? 0)) * Number(item.cantidad ?? 0)
-                        ).toFixed(2)}
+                  {modoReducido ? (
+                    <>
+                      <View style={{ flex: 1, flexDirection: 'row' }}>
+                        <Text style={styles.subetapa}>
+                          Etapa: <Text style={{fontWeight: 'bold'}}> {item.IDSubEtapa || ''} </Text>{item.SubEtapa || ''}
                         </Text>
+                      </View>
+                      <View style={styles.assignedLineHeader}>
+                        <Text
+                          style={styles.assignedHierarchy}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                        >
+                          {[item.SobreGrupo, item.Grupo, item.SubGrupo]
+                            .filter(Boolean)
+                            .join(' | ') || 'Sin jerarquía'}
+                        </Text>
+                      </View>
+                      <Text style={styles.assignedDescription}>
+                       <Text style={{fontWeight: 'bold'}}>
+                          {item.IDRVariante}
+                        </Text> {item.RVariante || 'Renglón sin descripción'}
                       </Text>
-                    </View>
-                  </View>
-                  {!!item.observaciones && (
-                    <Text style={styles.assignedNotes}>
-                      {item.observaciones}
-                    </Text>
+                      {!!item.suministro_nombre && (
+                        <Text style={styles.suministroAsignado}>
+                          {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
+                        </Text>
+                      )}
+                      {!!item.observaciones && (
+                        <Text style={styles.assignedNotes}>
+                          {item.observaciones}
+                        </Text>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <View style={{ flex: 1, flexDirection: 'row' }}>
+                        <Text style={styles.subetapa}>
+                          Etapa: <Text style={{fontWeight: 'bold'}}> {item.IDSubEtapa || ''} </Text>{item.SubEtapa || ''}
+                        </Text>
+                      </View>
+
+                      <View style={styles.assignedLineHeader}>
+                        
+                        <Text
+                          style={styles.assignedHierarchy}
+                          numberOfLines={2}
+                          ellipsizeMode="tail"
+                        >
+                          {[item.SobreGrupo, item.Grupo, item.SubGrupo]
+                            .filter(Boolean)
+                            .join(' | ') || 'Sin jerarquía'}
+                        </Text>
+                      </View>
+                      <Text style={styles.assignedDescription}>
+                       <Text style={{fontWeight: 'bold'}}>
+                          {item.IDRVariante}
+                        </Text> {item.RVariante || 'Renglón sin descripción'}
+                      </Text>
+                      {!!item.cm && (
+                        <Text style={styles.assignedNotes}>
+                          Incluyecdo los Materiales
+                        </Text>
+                      )}
+                      {!!item.suministro_nombre && (
+                        <Text style={styles.suministroAsignado}>
+                          {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
+                        </Text>
+                      )}
+                      <View style={{ flex: 1, flexDirection: 'row',   justifyContent: 'space-between'}}>
+                        <Text style={styles.assignedPrice}>
+                          {Number(item.cantidad).toFixed(4)} x {item.um || ''}
+                        </Text>
+                        <View style={{ flexDirection: 'row'}}>
+                          <Text style={styles.assignedPrice}>
+                            Precio: ${item.IDRecurso ? Number(item.precioRecurso ?? 0).toFixed(2) : Number(item.precio ?? 0).toFixed(2)}
+                          </Text>
+                          <Text style={[styles.assignedPrice, {marginLeft: 10}]}>
+                            <Text>
+                            Costo: </Text>
+                            <Text >
+                            $
+                            {(
+                              (item.IDRecurso ? Number(item.precioRecurso ?? 0) : Number(item.precio ?? 0)) * Number(item.cantidad ?? 0)
+                            ).toFixed(2)}
+                            </Text>
+                          </Text>
+                        </View>
+                      </View>
+                      {!!item.observaciones && (
+                        <Text style={styles.assignedNotes}>
+                          {item.observaciones}
+                        </Text>
+                      )}
+                    </>
                   )}
                 </View>
               </Pressable>
@@ -2305,6 +2358,22 @@ const styles = StyleSheet.create({
     fontFamily: 'FiraSans_400Regular',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  botonModoReducido: {
+    backgroundColor: '#e8f0fe',
+    borderWidth: 1,
+    borderColor: '#4b86b4',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginHorizontal: 10,
+    marginBottom: 6,
+    alignSelf: 'flex-start',
+  },
+  botonModoReducidoTexto: {
+    color: '#192f6a',
+    fontSize: 13,
+    fontWeight: '600',
   },
   logo: {
     width: 50,
