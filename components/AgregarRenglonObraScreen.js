@@ -45,8 +45,8 @@ export default function AgregarRenglonObraScreen() {
   // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
   useEffect(() => {
     if (refrescar) {
-      datosCargadosRef.current = false;
-      // La carga se disparará automáticamente por el useEffect que depende de renglon/renglonAsignado
+      // No recargar datos de BD para no perder ediciones del usuario (precio, etapa, etc.)
+      // El contexto selectedObjeto sincroniza el objeto seleccionado automáticamente
     }
   }, [refrescar]);
 
@@ -65,6 +65,7 @@ export default function AgregarRenglonObraScreen() {
   const [irAPreliminares, setIrAPreliminares] = useState(false);
   const [conMateriales, setConMateriales] = useState(String(params.conMateriales) === 'true');
   const objetoModificadoRef = useRef(false);
+const datosCargadosRef = useRef(false);
 
     // --- SINCRONIZACIÓN CON EL CONTEXTO DE OBJETO ---
   useEffect(() => {
@@ -211,14 +212,16 @@ export default function AgregarRenglonObraScreen() {
           // Forzamos String en la etapa
           setEtapaId(String(asignadoLocal.IDSubEtapa || etapaActiva?.IDSubEtapa || '1001'));
           
-           // ✅ CORRECCIÓN AQUÍ: Solo seteamos el objeto si NO ha sido modificado manualmente
-          if (!objetoModificadoRef.current) {
-            const objetoIdEdicion = asignadoLocal.objetodeobra_id ?? objetosCargados[0]?.id ?? null;
-            setObjetoDeObraId(objetoIdEdicion);
-            setSelectedObjeto(
-              objetosCargados.find(obj => String(obj.id) === String(objetoIdEdicion)) ?? null
-            );
-          }
+           // ✅ CORRECCIÓN: usar selectedObjeto si existe (vuelve de selección), sino el de BD
+           const objetoIdEdicion = selectedObjeto?.id ?? asignadoLocal.objetodeobra_id ?? objetosCargados[0]?.id ?? null;
+           setObjetoDeObraId(objetoIdEdicion);
+           if (selectedObjeto?.id) {
+             setSelectedObjeto(selectedObjeto);
+           } else {
+             setSelectedObjeto(
+               objetosCargados.find(obj => String(obj.id) === String(objetoIdEdicion)) ?? null
+             );
+           }
         } else {
           setRenglonAsignado(null);
           setEtapaId(String(etapaActiva?.IDSubEtapa || '1001'));
@@ -324,7 +327,7 @@ export default function AgregarRenglonObraScreen() {
     objetoModificadoRef.current = true; // <--- Agrega esta línea
     router.push({
       pathname: '/Objetos',
-      params: { seleccion: 'true', origen: 'agregar-renglon' },
+      params: { seleccion: 'true', origen: 'agregar-renglon', renglonId: String(renglonId || ''), listadodecantidadesID: String(listadodecantidadesID || ''), conMateriales: String(conMateriales) },
     });
   };
 
@@ -427,7 +430,7 @@ export default function AgregarRenglonObraScreen() {
       if (irAPreliminares) {
         router.push({
           pathname: '/Preliminares',
-          params: { obraId: String(obraseleccionado.id), refrescar: 'true' },
+          params: { obraId: String(obraId), refrescar: 'true' },
         });
       } else {
         cerrar();

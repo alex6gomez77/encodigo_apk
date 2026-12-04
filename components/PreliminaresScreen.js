@@ -1516,7 +1516,11 @@ export default function PreliminaresScreen() {
               >
                 <View style={[
                   commonStyles.detallesItemContainer,
-                  item.desglozado === 1 ? { backgroundColor: '#fff3cd', borderLeftWidth: 4, borderLeftColor: '#ffc107' } : {}
+                  item.desglozado === 1
+                    ? { backgroundColor: '#fff3cd', borderLeftWidth: 4, borderLeftColor: '#ffc107' }
+                    : item.desglozado_padre_id
+                    ? { backgroundColor: '#e8f5e9', borderLeftWidth: 4, borderLeftColor: '#4caf50' }
+                    : {}
                 ]}>
                   {modoReducido ? (
                     <>
@@ -1527,7 +1531,7 @@ export default function PreliminaresScreen() {
                       </View>
                       <View style={styles.assignedLineHeader}>
                         <Text
-                          style={styles.assignedHierarchy}
+                          style={[styles.assignedHierarchy, { fontSize: 10, lineHeight: 11 }]}
                           numberOfLines={1}
                           ellipsizeMode="tail"
                         >
@@ -1542,15 +1546,23 @@ export default function PreliminaresScreen() {
                         </Text> {item.RVariante || 'Renglón sin descripción'}
                       </Text>
                       {!!item.suministro_nombre && (
-                        <Text style={styles.suministroAsignado}>
+                        <Text style={[styles.suministroAsignado, { marginTop: 0, fontSize: 11 }]} numberOfLines={1} ellipsizeMode="tail">
                           {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
                         </Text>
                       )}
-                      {!!item.observaciones && (
-                        <Text style={styles.assignedNotes}>
-                          {item.observaciones}
+                      <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 0 }}>
+                        <Text style={[styles.assignedPrice, { marginTop: 0 }]}>
+                          {Number(item.cantidad).toFixed(4)} x {item.um || ''}
                         </Text>
-                      )}
+                        <View style={{ flexDirection: 'row' }}>
+                          <Text style={[styles.assignedPrice, { marginTop: 0 }]}>
+                            Precio: ${item.IDRecurso ? Number(item.precioRecurso ?? 0).toFixed(2) : Number(item.precio ?? 0).toFixed(2)}
+                          </Text>
+                          <Text style={[styles.assignedPrice, { marginLeft: 10, marginTop: 0 }]}>
+                            Costo: ${( (item.IDRecurso ? Number(item.precioRecurso ?? 0) : Number(item.precio ?? 0)) * Number(item.cantidad ?? 0)).toFixed(2)}
+                          </Text>
+                        </View>
+                      </View>
                     </>
                   ) : (
                     <>
