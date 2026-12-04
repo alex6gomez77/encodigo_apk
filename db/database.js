@@ -575,6 +575,12 @@ const columnasExistentes = await db.getAllAsync('PRAGMA table_info(obras)');
       if (!nombresListadode.has('orden')) {
         await db.execAsync('ALTER TABLE listadodecantidades ADD COLUMN orden INTEGER DEFAULT 0');
       }
+      if (!nombresListadode.has('desglozado')) {
+        await db.execAsync('ALTER TABLE listadodecantidades ADD COLUMN desglozado INTEGER DEFAULT 0');
+      }
+      if (!nombresListadode.has('desglozado_padre_id')) {
+        await db.execAsync('ALTER TABLE listadodecantidades ADD COLUMN desglozado_padre_id INTEGER');
+      }
     }
 
     await db.runAsync("UPDATE obras SET identidad = 'obra' WHERE identidad = 'servicio'");
@@ -701,8 +707,9 @@ export const agregarRCalObra = async (
   IDRVariante,
   cantidad,
   precio,
+  precioRecurso = null,
   observaciones,
-  IDRecurso = null,
+  IDRecurso,
   um, 
   descripcion,
   conMateriales,
@@ -719,9 +726,9 @@ export const agregarRCalObra = async (
 
   return db.runAsync(
     `INSERT INTO listadodecantidades
-      (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    obra_id, objetodeobra_id, IDRVariante, cantidad, precio, observaciones, IDRecurso, IDSubEtapa, um, descripcion, conMateriales, orden
+      (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso, observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso, observaciones, IDRecurso, IDSubEtapa, um, descripcion, conMateriales, orden
   );
 }
 
@@ -729,13 +736,17 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
   return db.getAllAsync(
     `SELECT listadodecantidades.id AS asignacion_id,
             listadodecantidades.objetodeobra_id,
+            listadodecantidades.obra_id,
             listadodecantidades.IDRVariante,
             listadodecantidades.IDSubEtapa,
             listadodecantidades.cantidad,
             listadodecantidades.precio,
+            listadodecantidades.precioRecurso,
             listadodecantidades.observaciones,
             listadodecantidades.um,
             listadodecantidades.orden,
+            listadodecantidades.desglozado,
+            listadodecantidades.desglozado_padre_id,
             COALESCE(recursos.IDRecurso, listadodecantidades.IDRecurso) AS IDRecurso,
             objetosdeobras.objetodeobra,
             rvariantes.RVariante,
@@ -765,9 +776,50 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
      WHERE listadodecantidades.obra_id = ?
      ORDER BY 
               listadodecantidades.objetodeobra_id ASC,
+              COALESCE(listadodecantidades.desglozado_padre_id, listadodecantidades.id) ASC,
+              CASE WHEN listadodecantidades.desglozado = 1 THEN 0 ELSE 1 END ASC,
               COALESCE(listadodecantidades.orden, 999999) ASC,
               listadodecantidades.rowid ASC`,
     obraId
+  );
+};
+
+// Función para obtener un renglón asignado específico por su ID de asignación
+export const obtenerRenglonAsignadoAlLCPorId = (db, asignacionId) => {  
+  return db.getFirstAsync(
+    `SELECT listadodecantidades.id AS asignacion_id,
+            listadodecantidades.obra_id,
+            listadodecantidades.objetodeobra_id,
+            listadodecantidades.IDRVariante,
+            listadodecantidades.IDSubEtapa,
+            listadodecantidades.cantidad,
+            listadodecantidades.precio,
+            listadodecantidades.observaciones,
+            listadodecantidades.um,
+            listadodecantidades.IDRecurso,
+            listadodecantidades.descripcion,
+            listadodecantidades.cm,
+            listadodecantidades.orden,
+            objetosdeobras.objetodeobra,
+            rvariantes.RVariante,
+            rvariantes.UM,
+            unidadesmedidas.umedicion,
+            recursos.Recurso AS suministro_nombre,
+            sobregrupos.SobreGrupo,
+            subetapas.SubEtapa,
+            grupos.Grupo,
+            subgrupos.SubGrupo
+     FROM listadodecantidades
+     LEFT JOIN objetosdeobras ON objetosdeobras.id = listadodecantidades.objetodeobra_id
+     LEFT JOIN rvariantes ON rvariantes.IDRVariante = listadodecantidades.IDRVariante
+     LEFT JOIN unidadesmedidas ON unidadesmedidas.um = rvariantes.UM
+     LEFT JOIN recursos ON recursos.IDRecurso = listadodecantidades.IDRecurso
+     LEFT JOIN subetapas ON subetapas.IDSubEtapa = listadodecantidades.IDSubEtapa
+     LEFT JOIN subgrupos ON subgrupos.IDSubGrupo = rvariantes.IDSubGrupo
+     LEFT JOIN grupos ON grupos.IDGrupo = subgrupos.IDGrupo
+     LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo
+     WHERE listadodecantidades.id = ?`,
+    asignacionId
   );
 };
 
@@ -799,6 +851,40 @@ export const actualizarOrdenRenglon = (db, renglonId, nuevoOrden) => {
   );
 };
 
+// Función para actualizar un renglón asignado a una obra (edición)
+export const actualizarRenglonObra = async (
+  db,
+  renglonId,
+  obra_id,
+  objetodeobra_id,
+  IDSubEtapa,
+  cantidad,
+  precio,
+  precioRecurso = null,
+  observaciones,
+  IDRecurso = null,
+  um = null,
+  descripcion = null,
+  cm = null
+) => {
+  return db.runAsync(
+    `UPDATE listadodecantidades
+     SET obra_id = ?,
+         objetodeobra_id = ?,
+         IDSubEtapa = ?,
+         cantidad = ?,
+         precio = ?,
+         precioRecurso = ?,
+         observaciones = ?,
+         IDRecurso = ?,
+         um = ?,
+         descripcion = ?,
+         cm = ?
+     WHERE id = ?`,
+    [obra_id, objetodeobra_id, IDSubEtapa, cantidad, precio, precioRecurso, observaciones, IDRecurso, um, descripcion, cm, renglonId]
+  );
+};
+
 // Función para reordenar múltiples renglones de una vez
 export const reordenarRenglones = async (db, obraId, renglonesOrdenados) => {
   // renglonesOrdenados es un array de objetos { id, orden }
@@ -813,6 +899,146 @@ export const reordenarRenglones = async (db, obraId, renglonesOrdenados) => {
     }
   });
 };
+
+
+/*
+export const actualizarPrecioObra = async (db, obraId) => {
+
+  const asignados = await obtenerRenglonesAsignados(db, obraId);
+
+  let Precio = 0;
+  for (const renglon of asignados) {
+    if(!renglon.IDRecurso){
+       Precio += renglon.cantidad * renglon.precio;
+    } else {
+      Precio += renglon.cantidad * renglon.precioRecurso;
+    }   
+  }
+
+  //update
+  db.runAsync(
+    `UPDATE obras SET 
+    precio = ?
+    WHERE id = ?
+    `,
+    [Precio, obraId]
+  );
+
+  return Precio
+};
+*/
+
+export const actualizarPrecioObra = async (db, obraId) => {
+  // 1. Obtenemos todos los renglones asignados a la obra
+  const asignados = await obtenerRenglonesAsignados(db, obraId);
+
+  let precioTotalObra = 0;
+
+  for (const renglon of asignados) {
+    // Determinamos si el renglón incluye materiales (cm) o no
+    const conMateriales = Number(renglon.cm) === 1;
+    
+    // Obtenemos el incremento del perfil salarial. Si no viene en el renglón, asumimos 1.
+    // Nota: Asumimos que obtenerRenglonesAsignados ya hace el JOIN con perfilsalarial y trae 'Incremento'.
+    const incremento = Number(renglon.Incremento ?? 1);
+
+    let precioUnitario = 0;
+
+    // Lógica de cálculo:
+    // Si el renglón tiene un suministro asociado (IDRecurso no es nulo y no es un RC principal)
+    if (renglon.IDRecurso && renglon.precioRecurso !== null) {
+      // Para suministros, a veces el precio ya incluye todo, o se calcula a partir de sus componentes
+      // Si el suministro viene de un desglose, usamos su precioRecurso directamente (o aplicamos incremento si es MO)
+      // Aquí asumimos que precioRecurso ya es el precio final del suministro.
+      precioUnitario = Number(renglon.precioRecurso);
+    } else {
+      // Si es un Renglón Constructivo (RC) principal o un renglón simple:
+      // Calculamos su precio usando los Costos Directos
+      const cdManoObra = Number(renglon.CDManoObra ?? 0);
+      const cdEquipos = Number(renglon.CDUsoEquipos ?? 0);
+      const cdMateriales = Number(renglon.CDMateriales ?? 0);
+
+      // Aplicamos el incremento SOLO a la mano de obra
+      const costoManoObraAjustado = cdManoObra * incremento;
+
+      if (conMateriales) {
+        precioUnitario = costoManoObraAjustado + cdEquipos + cdMateriales;
+      } else {
+        precioUnitario = costoManoObraAjustado + cdEquipos;
+      }
+
+      // Si por alguna razón los CD no están (vienen en 0), usamos el precio base guardado como fallback
+      if (precioUnitario === 0 && renglon.precio) {
+        precioUnitario = Number(renglon.precio);
+      }
+    }
+
+    // Sumamos al total de la obra
+    precioTotalObra += Number(renglon.cantidad ?? 0) * precioUnitario;
+  }
+
+  // 2. Actualizamos el precio total en la tabla de obras
+  await db.runAsync(
+    `UPDATE obras SET precio = ? WHERE id = ?`,
+    [precioTotalObra, obraId]
+  );
+
+  return precioTotalObra;
+};
+  /**
+   "IDRVariante": "041424", 
+"IDRecurso": "0002204345", 
+"IDSubEtapa": "1101", 
+"UM": "m3", 
+"cantidad": 10, 
+"perfilsalarial_id": 6, 
+"precio": 206.51073319999998, 
+"precioRecurso": 206.51073319999998, 
+"suministro_nombre": "HORMIGON 250KG/CM2 100% GRAVIL.HECH.OBRA C/HORM.ESTAC.", 
+"suministro_precio": 2423.779, 
+"suministro_unidad": 
+"m3", 
+"um": "m3", 
+"umedicion": "m3"
+
+
+"IDRVariante": "041424", 
+"IDRecurso": "3999990000", 
+"IDSubEtapa": "1101", 
+"UM": "m3", 
+"cantidad": 2.283, 
+"objetodeobra": "Caseta de Vigilancia", 
+"objetodeobra_id": 2, 
+"obra_id": 21, 
+"observaciones": null, 
+"orden": 2, 
+"perfilsalarial_id": 6, 
+"precio": 171.9, 
+"precioRecurso": 2.8, 
+"suministro_nombre": "AGUA POTABLE", 
+"suministro_precio": 2.8, 
+"suministro_tipo": "MATERIALES", 
+"suministro_unidad": "m3", 
+"um": "m3", 
+"umedicion": "m3"
+
+
+
+"IDRVariante": "041424", 
+"IDRecurso": null, 
+"UM": "m3", 
+"cantidad": 10, 
+"perfilsalarial_id": 1, 
+"precio": 58.49999999999999, 
+"precioRecurso": 0, 
+"suministro_nombre": null, 
+"suministro_precio": null, 
+"suministro_tipo": null, 
+"suministro_unidad": null, 
+"um": "m3", 
+"umedicion": "m3"
+
+   */
 
 
 

@@ -17,9 +17,9 @@ const PagoLicenciaScreen = ({ visible, onClose, deviceId }) => {
     enzona: {
       nombre: 'ENZONA',
       telefono: '+5354256428',
-      email: 'encodigo@enzona.cu',
+      email: 'alex6gomez77@gmail.com',
       tarjeta: '9205 **** **** 3528',
-      precio: '8 000.00 CUP',
+      precio: '12 000.00 CUP',
       color: '#1e88e5',
       icon: 'mobile-alt',
       qrCode: '0225b36083f47d411992a5a039da375b95'
@@ -28,7 +28,7 @@ const PagoLicenciaScreen = ({ visible, onClose, deviceId }) => {
       nombre: 'TRANSFERMÓVIL',
       telefono: '+5354256428',
       tarjeta: '9205 **** **** 3528',
-      precio: '8 000.00 CUP',
+      precio: '12 000.00 CUP',
       color: '#43a047',
       icon: 'credit-card',
       qrCode: 'TRANSFERMOVIL_ETECSA,TRANSFERENCIA,9205129974003528,54256428,'
@@ -163,7 +163,7 @@ const PagoLicenciaScreen = ({ visible, onClose, deviceId }) => {
   const renderSeleccionMetodo = () => (
     <View style={styles.metodosContainer}>
       <Text style={styles.titulo}>Seleccione Método de Pago</Text>
-      <Text style={styles.subtitulo}>Licencia ENCODIGO - Precio: 8 000.00 CUP</Text>
+      <Text style={styles.subtitulo}>Licencia ENCODIGO - Precio: 12 000.00 CUP</Text>
       
       <TouchableOpacity
         style={[styles.metodoButton, { backgroundColor: infoPagos.enzona.color }]}
@@ -321,7 +321,7 @@ const PagoLicenciaScreen = ({ visible, onClose, deviceId }) => {
               const appName = metodoPago === 'enzona' ? 'ENZONA' : 'TRANSFERMÓVIL';
               Alert.alert(
                 `Abrir ${appName} manualmente`,
-                `1. Cierra esta pantalla\n2. Abre la aplicación ${appName} en tu teléfono\n3. Ve a la sección de pagos o escaneo QR\n4. Escanea el código QR mostrado arriba\n5. Completa el pago de 8 000.00 CUP`,
+                `1. Cierra esta pantalla\n2. Abre la aplicación ${appName} en tu teléfono\n3. Ve a la sección de pagos o escaneo QR\n4. Escanea el código QR mostrado arriba\n5. Completa el pago de 12 000.00 CUP`,
                 [{ text: 'Entendido' }]
               );
             }}

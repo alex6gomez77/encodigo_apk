@@ -13,6 +13,7 @@ import { useSuministroSelection } from '../contexts/SuministroSelectionContext';
 import { useObjetoSelection } from '../contexts/ObjetoSelectionContext';
 import {
   agregarRCalObra,
+  actualizarRenglonObra,
   obtenerObjetodeobraActivo,
   obtenerObjetosdeobras,
   obtenerObraActiva,
@@ -21,6 +22,8 @@ import {
   activarEtapa,
   cantidadRenglonesAsignados,
   obtenerRenglonPorId,
+  obtenerRenglonAsignadoAlLCPorId,
+  actualizarPrecioObra,
 } from '../db/database';
 
 const LIMITE = 50;
@@ -29,12 +32,27 @@ export default function AgregarRenglonObraScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const params = useLocalSearchParams();
-  const renglonId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const conMateriales = String(params.conMateriales) === 'true';
+  
+  // Parámetros de navegación
+  const renglonId = Array.isArray(params.id) ? params.id[0] : params.id; 
+  const listadodecantidadesID = Array.isArray(params.listadodecantidadesID) ? params.listadodecantidadesID[0] : params.listadodecantidadesID;
+  const refrescar = String(params.refrescar) === 'true';
+
   const { licenciaEstado } = useLicencia();
   const { selectedSuministro, setSelectedSuministro } = useSuministroSelection();
   const { selectedObjeto, setSelectedObjeto } = useObjetoSelection();
+
+  // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
+  useEffect(() => {
+    if (refrescar) {
+      datosCargadosRef.current = false;
+      // La carga se disparará automáticamente por el useEffect que depende de renglon/renglonAsignado
+    }
+  }, [refrescar]);
+
+  // Estados de datos
   const [renglon, setRenglon] = useState(null);
+  const [renglonAsignado, setRenglonAsignado] = useState(null); 
   const [obras, setObras] = useState([]);
   const [obraId, setObraId] = useState(null);
   const [obraNombre, setObraNombre] = useState('');
@@ -45,82 +63,228 @@ export default function AgregarRenglonObraScreen() {
   const [cantidad, setCantidad] = useState('1');
   const [renglonesAsignados, setRenglonesAsignados] = useState('0');
   const [irAPreliminares, setIrAPreliminares] = useState(false);
-  const datosCargadosRef = useRef(false);
-  const cantidadNumerica = Number(String(cantidad).trim().replace(',', '.'));
-  //const precioSuministro = Number(selectedSuministro?.Precio);
-  const precioSuministro = conMateriales ? Number(selectedSuministro?.MO * renglon?.Incremento + selectedSuministro?.EQ + selectedSuministro?.MA ?? 0) : Number(selectedSuministro?.MO * renglon?.Incremento + selectedSuministro?.EQ ?? 0);
-  const precioRC = conMateriales ? Number(renglon?.CDManoObra * renglon?.Incremento + renglon?.CDUsoEquipos + renglon?.CDMateriales ?? 0) : Number(renglon?.CDManoObra * renglon?.Incremento + renglon?.CDUsoEquipos ?? 0);
-  const precioUnitario = Number.isFinite(precioSuministro)
-    ? precioSuministro
-    : (Number.isFinite(precioRC) ? precioRC : 0);
-  const precioTotal = (Number.isFinite(cantidadNumerica) ? cantidadNumerica : 0) * precioUnitario;
-  const unidadCantidad = selectedSuministro?.umedicion
-    || selectedSuministro?.UM
-    || renglon?.umedicion
-    || '—';
+  const [conMateriales, setConMateriales] = useState(String(params.conMateriales) === 'true');
+  const objetoModificadoRef = useRef(false);
 
+    // --- SINCRONIZACIÓN CON EL CONTEXTO DE OBJETO ---
+  useEffect(() => {
+    // Si el usuario selecciona un objeto nuevo en la pantalla de Objetos...
+    if (selectedObjeto?.id) {
+      // Forzamos la actualización del ID local para que al guardar use este
+      setObjetoDeObraId(selectedObjeto.id);
+    }
+  }, [selectedObjeto]);
+  
+  // Control de carga
+  const [cargando, setCargando] = useState(true);
+
+  // --- CÁLCULOS SEGUROS ---
+  const cantidadNumerica = Number(String(cantidad).trim().replace(',', '.')) || 0;
+  const incremento = Number(renglon?.Incremento ?? 1);
+  
+  const calcPrecioSuministro = () => {
+    if (!selectedSuministro) return 0;
+    const mo = Number(selectedSuministro.MO ?? 0);
+    const eq = Number(selectedSuministro.EQ ?? 0);
+    const ma = Number(selectedSuministro.MA ?? 0);
+    return conMateriales ? (mo * incremento + eq + ma) : (mo * incremento + eq);
+  };
+
+  const calcPrecioRC = () => {
+    if (!renglon) return 0;
+    const mo = Number(renglon.CDManoObra ?? 0);
+    const eq = Number(renglon.CDUsoEquipos ?? 0);
+    const ma = Number(renglon.CDMateriales ?? 0);
+    return conMateriales ? (mo * incremento + eq + ma) : (mo * incremento + eq);
+  };
+
+  const precioSuministro = calcPrecioSuministro();
+  const precioRC = calcPrecioRC();
+  const precioUnitario = selectedSuministro ? precioSuministro : precioRC;
+  const precioTotal = cantidadNumerica * precioUnitario;
+  const unidadCantidad = selectedSuministro?.umedicion || selectedSuministro?.UM || renglon?.umedicion || '—';
+
+  // --- CARGA DE DATOS ATÓMICA Y A PRUEBA DE BALAS ---
   useEffect(() => {
     let activo = true;
-    const cargarRenglon = async () => {
-      if (!renglonId) return;
+
+    const cargarDatos = async () => {
+      if (!renglonId && !listadodecantidadesID) {
+        setCargando(false);
+        return;
+      }
+
       try {
-        const renglonCargado = await obtenerRenglonPorId(db, renglonId);
-        if (activo) setRenglon(renglonCargado);
+        setCargando(true);
+        
+        let idVarianteParaBuscar = renglonId;
+        let asignadoLocal = null;
+        let renglonBaseLocal = null;
+
+        // 1. Obtener datos de la BD en variables locales (sin setear estados aún)
+      /**/
+        if (listadodecantidadesID) {
+          asignadoLocal = await obtenerRenglonAsignadoAlLCPorId(db, listadodecantidadesID);
+          
+          if (asignadoLocal) {
+            setConMateriales(String(asignadoLocal.cm) === "1" ? true : false); 
+           if (asignadoLocal.IDRecurso){ 
+              
+            // 
+              //SELECT
+              const suministro = await db.getFirstSync(
+                `SELECT recursos.*
+                FROM recursos
+                WHERE recursos.IDRecurso = ?
+                `, [String(asignadoLocal.IDRecurso)]
+              );  
+              await seleccionarSuministro(suministro);
+            };
+          }
+
+          // ✅ Cuando viene de Preliminares (modo edición), usar el IDRVariante del asignado
+          // para buscar el renglón base, no el asignacion_id
+          if (asignadoLocal?.IDRVariante) {
+            idVarianteParaBuscar = asignadoLocal.IDRVariante;
+          }
+        }
+         
+       
+        if (idVarianteParaBuscar) {
+          renglonBaseLocal = await obtenerRenglonPorId(db, String(idVarianteParaBuscar));
+        }
+        
+        // Si no encontró con el ID directo, intentar con cero a la izquierda
+        if (!renglonBaseLocal && idVarianteParaBuscar) {
+          let idString = String(idVarianteParaBuscar).trim();
+          // Intentar agregar cero a la izquierda si tiene 5 dígitos y no empieza con 0
+          if (idString.length === 5 && !idString.startsWith('0')) {
+            idString = '0' + idString;
+            renglonBaseLocal = await obtenerRenglonPorId(db, idString);
+          }
+        }
+        
+
+        if (!renglonBaseLocal) {
+          throw new Error('No se encontraron los datos del renglón constructivo.');
+        }
+
+        // 2. Cargar catálogos usando las variables locales (NO el estado renglon)
+        const [
+          obrasCargadas,
+          obraActiva,
+          objetoActivo,
+          objetosCargados,
+          etapasCargadas,
+          etapaActiva,
+          losRenglonesAsignados
+        ] = await Promise.all([
+          obtenerObras(db),
+          obtenerObraActiva(db),
+          obtenerObjetodeobraActivo(db),
+          obtenerObjetosdeobras(db),
+          obtenerEtapas(db),
+          // Usamos renglonBaseLocal.IDSobreGrupo, no renglon?.IDSobreGrupo
+          activarEtapa(db, String(renglonBaseLocal?.IDSobreGrupo || '')), 
+          cantidadRenglonesAsignados(db),
+        ]);
+
+        if (!activo) return;
+
+        if (!Array.isArray(objetosCargados)) {
+          throw new Error('La consulta de objetos de obra no devolvió una lista válida.');
+        }
+
+        // 3. ¡SETEAMOS TODOS LOS ESTADOS DE GOLPE! (Carga atómica)
+        setObras(obrasCargadas);
+        setObraId(obraActiva?.id ?? null);
+        setObraNombre(obraActiva?.obra ?? '');
+        setObjetosDeObra(objetosCargados);
+        setEtapas(etapasCargadas);
+        setRenglonesAsignados(losRenglonesAsignados?.cantidad || 0);
+        setRenglon(renglonBaseLocal);
+
+        if (asignadoLocal) {
+          setRenglonAsignado(asignadoLocal);
+          setCantidad(String(asignadoLocal.cantidad ?? '1'));
+          
+          // Forzamos String en la etapa
+          setEtapaId(String(asignadoLocal.IDSubEtapa || etapaActiva?.IDSubEtapa || '1001'));
+          
+           // ✅ CORRECCIÓN AQUÍ: Solo seteamos el objeto si NO ha sido modificado manualmente
+          if (!objetoModificadoRef.current) {
+            const objetoIdEdicion = asignadoLocal.objetodeobra_id ?? objetosCargados[0]?.id ?? null;
+            setObjetoDeObraId(objetoIdEdicion);
+            setSelectedObjeto(
+              objetosCargados.find(obj => String(obj.id) === String(objetoIdEdicion)) ?? null
+            );
+          }
+        } else {
+          setRenglonAsignado(null);
+          setEtapaId(String(etapaActiva?.IDSubEtapa || '1001'));
+          
+          const activoId = objetoActivo?.objetodeobra_activo ?? objetosCargados[0]?.id ?? null;
+          setObjetoDeObraId(activoId);
+          setSelectedObjeto(
+            objetosCargados.find(obj => String(obj.id) === String(activoId)) ?? null
+          );
+        }
+
+       
+
       } catch (error) {
         const mensaje = error instanceof Error ? error.message : String(error);
         if (activo) {
-          Alert.alert('Error', `No se pudo cargar el renglón. ${mensaje}`);
+          Alert.alert('Error', `No se pudieron cargar los datos. ${mensaje}`);
+          cerrar(); 
         }
+      } finally {
+        if (activo) setCargando(false);
       }
-    };
-    cargarRenglon();
+    };  
+    cargarDatos();
+
     return () => {
       activo = false;
     };
-  }, [db, renglonId]);
+  }, [db, renglonId, listadodecantidadesID]);
 
-  const cargarDatosObra = useCallback(async () => {
-    if (datosCargadosRef.current || !renglon) return;
-    try {
-      const [obrasCargadas, obraActiva, objetoActivo, objetosCargados, etapasCargadas, etapaActiva, losRenglonesAsignados] = await Promise.all([
-        obtenerObras(db),
-        obtenerObraActiva(db),
-        obtenerObjetodeobraActivo(db),
-        obtenerObjetosdeobras(db),
-        obtenerEtapas(db),
-        activarEtapa(db, renglon.IDSobreGrupo),
-        cantidadRenglonesAsignados(db),
-      ]);
-      if (!Array.isArray(objetosCargados)) {
-        throw new Error('La consulta de objetos de obra no devolvió una lista válida.');
+  const seleccionarSuministro = async suministro => {
+      suministro['MO'] = 0;
+      suministro['EQ'] = 0;
+      suministro['MA'] = 0;
+
+      if (suministro.Tipo == 'S' || suministro.Tipo == 'J'){
+        const recursos = await db.getAllAsync(
+          `SELECT rc.Tipo, 
+              SUM(rc.Precio * c.Norma) AS Subtotal
+          FROM crecursos c
+          LEFT JOIN recursos rn ON rn.IDRecurso = c.IDRecursoNorma
+          LEFT JOIN recursos rc ON rc.IDRecurso = c.IDRecurso
+          WHERE c.IDRecursoNorma = ?
+          GROUP BY rc.Tipo
+          `, [suministro.IDRecurso]
+        );  
+
+       recursos.map( rec => {  
+          if(rec.Tipo == "2"){         
+            suministro['MO'] = rec.Subtotal ;
+          } else if(rec.Tipo == "3"){         
+            suministro['EQ'] = rec.Subtotal;
+          } else if(rec.Tipo == "1"){          
+            suministro['MA'] = rec.Subtotal;
+          }               
+        });        
+      } else if(suministro.Tipo == '1'){ //Materiales       
+        suministro['MA'] = suministro.Precio;       
+      } else { 
+        suministro = null;       
       }
 
-      setObras(obrasCargadas);
-      setObraId(obraActiva?.id ?? null);
-      setObraNombre(obraActiva?.obra ?? '');
-      setObjetosDeObra(objetosCargados);
-      setEtapas(etapasCargadas);
-      setRenglonesAsignados(losRenglonesAsignados.cantidad);
-      const activoId =
-        objetoActivo?.objetodeobra_activo ?? objetosCargados[0]?.id ?? null;
-      setObjetoDeObraId(activoId);
-      setSelectedObjeto(
-        objetosCargados.find(objeto => String(objeto.id) === String(activoId)) ??
-          null
-      );
-      console.log('etapaActiva',etapaActiva);
-      etapaActiva ? setEtapaId(etapaActiva.IDSubEtapa) : setEtapaId('1001');
-      datosCargadosRef.current = true;
-    } catch (error) {
-      const mensaje = error instanceof Error ? error.message : String(error);
-      Alert.alert('Error', `No se pudieron cargar los datos para agregar el renglón. ${mensaje}`);
-    }
-  }, [db, renglon]);
+    setSelectedSuministro(suministro); 
+  };
 
-  useEffect(() => {
-    cargarDatosObra();
-  }, [cargarDatosObra]);
-
+  // --- ACCIONES ---
   const isPremiumDisabled = () => {
     switch (licenciaEstado) {
       case LICENCIA_ESTADOS.SIN_LICENCIA:
@@ -136,14 +300,13 @@ export default function AgregarRenglonObraScreen() {
     }
   };
 
-  const cerrar = () => {
-    datosCargadosRef.current = false;
+  const cerrar = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace('/Principal');
     }
-  };
+  }, [router]);
 
   const objetoDeObraNombre = useMemo(() => {
     if (selectedObjeto?.objetodeobra) return selectedObjeto.objetodeobra;
@@ -153,27 +316,34 @@ export default function AgregarRenglonObraScreen() {
     return seleccionado?.objetodeobra || 'Seleccionar objeto de obra';
   }, [selectedObjeto, objetosDeObra, objetoDeObraId]);
 
-  const objetoDeObraSeleccionadoId = selectedObjeto?.id ?? objetoDeObraId;
+  //const objetoDeObraSeleccionadoId = selectedObjeto?.id ?? objetoDeObraId;
+    // Confía en el estado local, que se mantiene sincronizado con el contexto
+  const objetoDeObraSeleccionadoId = objetoDeObraId || selectedObjeto?.id;
 
   const seleccionarObjetoDeObra = () => {
+    objetoModificadoRef.current = true; // <--- Agrega esta línea
     router.push({
       pathname: '/Objetos',
-      params: { seleccion: 'true' },
+      params: { seleccion: 'true', origen: 'agregar-renglon' },
     });
   };
 
   const actualizarEtapa = async value => {
-    try {
-      setEtapaId(value);
-    } catch (error) {
-      const mensaje = error instanceof Error ? error.message : String(error);
-      Alert.alert('Error', `No se pudo actualizar la Etapa. ${mensaje}`);
-    }
+    setEtapaId(value);
   };
 
-  const agregar = async () => {
-    if (obraId == null || objetoDeObraSeleccionadoId == null) {
-      Alert.alert('Validación', 'Seleccione una obra y un objeto de obra antes de continuar.');
+  const guardarRenglon = async (esEdicion) => {
+    // 1. Validaciones Críticas
+    if (!renglon || !renglon.IDRVariante) {
+      Alert.alert('Error', 'Los datos del renglón no están cargados.');
+      return;
+    }
+    if (obraId == null) {
+      Alert.alert('Validación', 'Debe crear primero al menos una obra y activarla antes de continuar.');
+      return;
+    }
+    if (objetoDeObraSeleccionadoId == null) {
+      Alert.alert('Validación', 'Seleccione un objeto de obra antes de continuar.');
       return;
     }
     if (!Number.isFinite(cantidadNumerica) || cantidadNumerica <= 0) {
@@ -187,73 +357,131 @@ export default function AgregarRenglonObraScreen() {
       return;
     }
 
-    const obraseleccionado = obras.find(
-      obra => String(obra.id) === String(obraId)
-    );
+    const obraseleccionado = obras.find(obra => String(obra.id) === String(obraId));
     if (!obraseleccionado) {
       Alert.alert('Error', 'No se encontró la obra seleccionada.');
       return;
     }
 
+    const objetoIdAGuardar = objetoDeObraId || selectedObjeto?.id;
+    
+    if (objetoIdAGuardar == null) {
+      Alert.alert('Validación', 'Seleccione un objeto de obra antes de continuar.');
+      return;
+    }
+
+    // 2. Ejecutar guardado
     try {
-      await agregarRCalObra(
-        db,
-        obraId,
-        etapaId,
-        objetoDeObraSeleccionadoId,
-        renglon.IDRVariante,
-        cantidadNumerica,
-        precioUnitario,
-        '',
-        suministroId,
-        unidadCantidad,
-        selectedSuministro ? selectedSuministro.recurso : renglon.RVariante,
-        conMateriales
-      );
+      const nombreRecurso = selectedSuministro ? selectedSuministro.recurso : renglon.RVariante;
+      const hoy = new Date();
+      const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+      
+
+
+      if (esEdicion && renglonAsignado) {
+        await actualizarRenglonObra(
+          db,
+          listadodecantidadesID,
+          obraId,
+          objetoIdAGuardar,
+          etapaId,
+          cantidadNumerica,
+          precioRC,
+          precioSuministro,
+          `Actualizado el ${fecha}`,
+          suministroId,
+          unidadCantidad,
+          nombreRecurso,
+          conMateriales
+        );
+      } else {
+        await agregarRCalObra(
+          db,
+          obraId,
+          etapaId,
+          objetoIdAGuardar,
+          renglon.IDRVariante,
+          cantidadNumerica,
+          precioRC,
+          precioSuministro,
+          '',
+          suministroId,
+          unidadCantidad,
+          nombreRecurso,
+          conMateriales
+        );
+        //Actualizar el Precio dela Obra en obras
+      }
+
+      await actualizarPrecioObra(db, obraId);
 
       setSelectedSuministro(null);
-      setSelectedObjeto(null);
+      setSelectedObjeto(null); 
+      setObjetoDeObraId(null); // <-- También limpiamos el local
+      
       Alert.alert(
-        'Renglón constructivo añadido',
-        `Se añadió con éxito el renglón constructivo ${renglon.IDRVariante} ${selectedSuministro ? ', con el suministro ' + selectedSuministro.IDRecurso : ''} a la obra ${obraNombre}.`
+        esEdicion ? 'Renglón actualizado' : 'Renglón añadido',
+        `Se ${esEdicion ? 'actualizó' : 'añadió'} con éxito el renglón ${renglon.IDRVariante} ${selectedSuministro ? 'con el suministro ' + selectedSuministro.IDRecurso : ''} a la obra ${obraNombre}.`
       );
 
       if (irAPreliminares) {
         router.push({
           pathname: '/Preliminares',
-          params: { obraId: String(obraseleccionado.id) },
+          params: { obraId: String(obraseleccionado.id), refrescar: 'true' },
         });
-      } else if (router.canGoBack()) {
-        router.back();
       } else {
-        router.replace('/Principal');
+        cerrar();
       }
     } catch (error) {
       const mensaje = error instanceof Error ? error.message : String(error);
-      Alert.alert('Error', `No se pudo asignar el renglón a la obra. ${mensaje}`);
+      Alert.alert('Error', `No se pudo ${esEdicion ? 'actualizar' : 'asignar'} el renglón. ${mensaje}`);
     }
   };
 
+  const handleAgregarOActualizar = () => {
+    if (!isPremiumDisabled() && !renglonAsignado && Number(renglonesAsignados) >= LIMITE) {
+      Alert.alert(
+        'Límite de Renglones alcanzado',
+        `Has asignado ya el máximo de Renglones Constructivos permitidos para una Obra (${LIMITE}). Actualiza a Premium para continuar asignando Renglones ilimitados.`,
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Ir a Zona de Licencia', onPress: () => router.push('/Licencia') }
+        ]
+      );
+      return;
+    }
+    guardarRenglon(!!renglonAsignado);
+  };
+
+  if (cargando) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <Text>Cargando datos...</Text>
+      </View>
+    );
+  }
+
+  // --- RENDERIZADO ---
   return (
     <View style={styles.container}>
       <ScreenHeader
-        title={`AGREGANDO RENGLÓN A LA OBRA`}
+        title={renglonAsignado ? 'ACTUALIZANDO RENGLÓN DE LA OBRA' : 'AGREGANDO RENGLÓN A LA OBRA'}
         onBack={cerrar}
       />
  
       {!!obraId && <Text style={styles.headerText}>{obraNombre.toUpperCase()}</Text>}              
-            <View style={{textAlign: 'right', alignItems: 'flex-end', paddingHorizontal: 5, backgroundColor: '#4b86b4', marginHorizontal: 20, borderRadius: 5}}>
-            <View style={styles.checkboxRow}>                            
-            {conMateriales ?
-              <Text style={{color: '#ffffff', fontWeight: 'bold'}} > INCLUYENDO LOS MATERIALES</Text>
-              :
-              <Text style={{color: '#fffb00', fontWeight: 'bold'}} >SIN MATERIALES</Text>
-              }
-          </View>
-          <Text style={{color: '#ffffff',fontSize: 12, fontWeight: 'bold' }}>{renglon?.perfilsalarial}</Text>
-        </View>  
+      <View style={{textAlign: 'right', alignItems: 'flex-end', paddingHorizontal: 5, backgroundColor: '#4b86b4', marginHorizontal: 20, borderRadius: 5}}>
+        <View style={styles.checkboxRow}>                            
+          {conMateriales ?
+            <Text style={{color: '#ffffff', fontWeight: 'bold'}} >INCLUYENDO LOS MATERIALES</Text>
+            :
+            <Text style={{color: '#fffb00', fontWeight: 'bold'}} >SIN MATERIALES</Text>
+          }
+        </View>
+        <Text style={{color: '#ffffff',fontSize: 12, fontWeight: 'bold' }}>{renglon?.perfilsalarial}</Text>
+      </View>  
+      
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.formContent}>
-       
         <View style={styles.renglonInfo}>
           <Text style={styles.hierarchyText}>
              {renglon?.SobreGrupo || 'Sin sección'} | {renglon?.Grupo || 'Sin capítulo'} | {renglon?.SubGrupo || 'Sin subcapítulo'}
@@ -267,10 +495,8 @@ export default function AgregarRenglonObraScreen() {
             </Text>
           </View>
           <Text style={[styles.renglonPrice, selectedSuministro && { opacity: 0.3, textDecorationLine: 'line-through' }]}>
-            Precio: ${Number(precioRC ?? 0).toFixed(2)}  | Unidad: {renglon?.umedicion || '—'} 
-            
+            Precio: ${precioRC.toFixed(2)}  | Unidad: {renglon?.umedicion || '—'} 
           </Text>
-         
         </View>
 
         <View style={styles.formSection}>
@@ -285,8 +511,7 @@ export default function AgregarRenglonObraScreen() {
                   style={styles.supplyRemoveIconButton}
                   hitSlop={8}
                 >
-                  <FontAwesome5 name="times-circle" size={12} color="#b42318" />
-                  <Text style={styles.supplyRemoveText}>Quitar</Text>
+                  <FontAwesome5 name="times-circle" size={14} color="#b42318" />                  
                 </Pressable>
                 </View>
               <View style={styles.supplyRow}>
@@ -294,13 +519,9 @@ export default function AgregarRenglonObraScreen() {
                   {`${selectedSuministro.Recurso} | Código: ${selectedSuministro.IDRecurso} | ${selectedSuministro.tiporecurso || 'Suministro'}  `}
                 </Text>
                 <Text style={[styles.supplyDetails, {color: 'black', fontSize: 14}]}>
-                 Precio: ${ conMateriales ?
-                        `${Number(selectedSuministro.MO * renglon?.Incremento + selectedSuministro.EQ + selectedSuministro.MA ?? 0).toFixed(2)} `
-                      :
-                          `${Number(selectedSuministro.MO * renglon?.Incremento + selectedSuministro.EQ ?? 0).toFixed(2)} `
-                      } 
-                      {` | Unidad: ${selectedSuministro.umedicion || selectedSuministro.UM || '—'}`}</Text>
-
+                 Precio: ${precioSuministro.toFixed(2)} 
+                 {` | Unidad: ${selectedSuministro.umedicion || selectedSuministro.UM || '—'}`}
+                </Text>
               </View>
             </>
           )}
@@ -315,9 +536,9 @@ export default function AgregarRenglonObraScreen() {
                 <Picker.Item label="No hay etapas disponibles" value={null} enabled={false} />
               ) : etapas.map(objeto => (
                 <Picker.Item
-                  key={objeto.IDSubEtapa}
+                  key={String(objeto.IDSubEtapa)}
                   label={objeto.IDSubEtapa + " " + objeto.SubEtapa}
-                  value={objeto.IDSubEtapa}
+                  value={String(objeto.IDSubEtapa)}
                   style={styles.pickerItem}
                 />
               ))}
@@ -339,7 +560,6 @@ export default function AgregarRenglonObraScreen() {
 
           <View style={{flexDirection: 'column'}}>
             <Text style={styles.label}>Cantidad</Text>
-
             <View style={styles.quantityInputRow}>
               <TextInput
                 style={[styles.input, styles.quantityInput]}
@@ -364,36 +584,22 @@ export default function AgregarRenglonObraScreen() {
                 value={irAPreliminares}
                 onValueChange={setIrAPreliminares}
                 color={irAPreliminares ? '#192f6a' : undefined}
-                accessibilityLabel="Ir a Preliminares"
+                accessibilityLabel="Ir a Listado de Cantidades"
                 style={{ width: 12, height: 12 }}
               />
               <Pressable onPress={() => setIrAPreliminares(value => !value)}>
-                <Text style={styles.checkboxLabel}>Ir a Preliminares</Text>
+                <Text style={styles.checkboxLabel}>Ir a Listado de Cantidades</Text>
               </Pressable>
             </View>
 
             <View style={commonStyles.buttonsRow}>
-              <TouchableOpacity style={commonStyles.buttonAgregar}
-                onPress={() => {
-                if (!isPremiumDisabled() && renglonesAsignados >= LIMITE) {
-                Alert.alert(
-                  'Límite de Renglones alcanzado',
-                  `Has asignado ya el máximo de Renglones Constructivos permitidos para una Obra (${LIMITE}). Actualiza a Premium continuar asignando Renglones ilimitados.`,
-                  [
-                    { text: 'Cancelar', style: 'cancel' },
-                    {
-                      text: 'Ir a Zona de Licencia',
-                      onPress: () => router.push('/Licencia'),
-                      style: 'default'
-                    }
-                  ]
-                );
-                } else {
-                  agregar();
-                }
-              }}
+              <TouchableOpacity 
+                style={commonStyles.buttonAgregar}
+                onPress={handleAgregarOActualizar}
               >
-                <Text style={commonStyles.buttonTextAgregar}>Agregar</Text>
+                <Text style={commonStyles.buttonTextAgregar}>
+                  {renglonAsignado ? 'Actualizar' : 'Agregar'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -453,7 +659,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   supplyDetails: {
-    color: '#555',
+    //color: '#555',
+    fontWeight: 'bold',
     fontSize: 12,
   },
   supplyDetailsFlex: {
@@ -465,7 +672,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    marginTop: 11,
+    marginTop: 10,
     marginBottom: 1,
   },
   supplyRemoveText: {
@@ -567,8 +774,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   headerText: {
-    //color: '#192f6a',
     marginLeft: 15,
     fontWeight: 'bold',
+    paddingHorizontal: 5
   },
 });

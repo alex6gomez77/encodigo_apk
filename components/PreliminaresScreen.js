@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Swipeable, RectButton } from 'react-native-gesture-handler';
 import DraggableFlatList from 'react-native-draggable-flatlist';
+import { Picker as NativePicker } from '@react-native-picker/picker';
 import { AppText as Text, AppTextInput as TextInput, AppPicker as Picker } from './AppText';
 
 import { commonStyles } from '../styles/commonStyles.js';
@@ -22,6 +23,8 @@ import ScreenHeader from './ScreenHeader';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useLocalSearchParams, Link, useRouter } from 'expo-router';
+import { useLicencia, LICENCIA_ESTADOS } from '../contexts/LicenciaContext.js';
+import { useObjetoSelection } from '../contexts/ObjetoSelectionContext';
 import {
   obtenerRenglonesFiltrados,
   contarRenglonesFiltrados,
@@ -40,6 +43,8 @@ import {
   eliminarRenglonAsignado,
   actualizarOrdenRenglon,
   reordenarRenglones,
+  actualizarRenglonObra,
+  actualizarPrecioObra,
 } from '../db/database.js';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -53,22 +58,39 @@ const TABLA_ID = 'RC';
 const LIMITE = 50;
 
 export default function PreliminaresScreen() {
-  const { obraId } = useLocalSearchParams();
+  const { obraId, refrescar } = useLocalSearchParams();
   const db = useSQLiteContext();
   const idObra = Array.isArray(obraId) ? obraId[0] : obraId;
   const router = useRouter();
   const [laObra, setLaObra] = useState({});
   const [renglones, setRenglones] = useState([]);
   const [renglonesAsignados, setRenglonesAsignados] = useState([]);
+  const [objetodeobraExportar, setObjetodeobraExportar] = useState(null);
   const totalesPorObjeto = useMemo(() => {
     const totales = new Map();
     for (const r of renglonesAsignados) {
       const objetoId = String(r.objetodeobra_id ?? 'default');
-      const costo = (Number(r.precio ?? 0) * Number(r.cantidad ?? 0)) || 0;
+      const costo = ((r.IDRecurso ? Number(r.precioRecurso ?? 0) : Number(r.precio ?? 0)) * Number(r.cantidad ?? 0)) || 0;
       totales.set(objetoId, (totales.get(objetoId) ?? 0) + costo);
     }
     return totales;
   }, [renglonesAsignados]);
+
+   // Función para determinar si las características premium están deshabilitadas
+    const isPremiumDisabled = () => {
+      switch (licenciaEstado) {
+        case LICENCIA_ESTADOS.SIN_LICENCIA:
+        case LICENCIA_ESTADOS.TRIAL_VENCIDA:
+        case LICENCIA_ESTADOS.ORIGINAL_VENCIDA:
+        case LICENCIA_ESTADOS.ERROR:
+          return true;
+        case LICENCIA_ESTADOS.TRIAL_ACTIVA:
+        case LICENCIA_ESTADOS.ORIGINAL_ACTIVA:
+          return false;
+        default:
+          return true;
+      }
+    };
 
   const costoTotalObra = useMemo(
     () => [...totalesPorObjeto.values()].reduce((total, costo) => total + costo, 0),
@@ -85,42 +107,26 @@ export default function PreliminaresScreen() {
   const [itemACambiar, setItemACambiar] = useState(null);
   const [objetosDeObra, setObjetosDeObra] = useState([]);
   const [objetoDestino, setObjetoDestino] = useState('');
+  const { lalicencia, licenciaEstado } = useLicencia();
+  const { selectedObjeto, setSelectedObjeto } = useObjetoSelection();
+  const [objetoOrigenParaCambio, setObjetoOrigenParaCambio] = useState(null);
+  const [modoReducido, setModoReducido] = useState(false);
 
   const cambiarObjetoDeObra = async (item) => {
-    try {
-      const objs = await db.getAllAsync('SELECT * FROM objetosdeobras ORDER BY objetodeobra');
-      setObjetosDeObra(objs);
-      setItemACambiar(item);
-      setObjetoDestino(item.objetodeobra_id ? String(item.objetodeobra_id) : (objs[0]?.id ? String(objs[0].id) : ''));
-      setModalCambiarOOVisible(true);
-    } catch (e) {
-      Alert.alert('Error', 'No se pudieron cargar los objetos de obra.');
+    if (!item.objetodeobra_id) {
+      Alert.alert('Error', 'Este renglón no tiene un objeto de obra asignado.');
+      return;
     }
+    setObjetoOrigenParaCambio(String(item.objetodeobra_id));
+    router.push({ pathname: '/Objetos', params: { seleccion: 'true', origen: 'preliminares' } });
   };
 
   const activarObra = async (id) => {
-    console.log('Activando la Obra ', id);
     try {
       await establecerObraActiva(db, id);
     } catch (error) {
       const detalle = error instanceof Error ? error.message : JSON.stringify(error);
       Alert.alert('Error', `No se pudo activar la obra. ${detalle || String(error)}`);
-    }
-  };
-
-  const confirmarCambioObjetoDeObra = async () => {
-    if (!itemACambiar || !objetoDestino) return;
-    try {
-      await db.runAsync(
-        'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE id = ?',
-        Number(objetoDestino),
-        itemACambiar.asignacion_id
-      );
-      setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
-      setModalCambiarOOVisible(false);
-      setItemACambiar(null);
-    } catch (e) {
-      Alert.alert('Error', 'No se pudo cambiar el objeto de obra.');
     }
   };
   const [modalDetalleVisible, setModalDetalleVisible] = useState(false);
@@ -138,6 +144,7 @@ export default function PreliminaresScreen() {
   const [importacionMensaje, setImportacionMensaje] = useState('');
   const [importModalVisible, setImportModalVisible] = useState(false);
   const [objetoImportando, setObjetoImportando] = useState(null);
+  const [modalSeleccionarObjetoImportarVisible, setModalSeleccionarObjetoImportarVisible] = useState(false);
   const [filtroVisible, setFiltroVisible] = useState(false);
   const [elementoSeleccionado, setElementoSeleccionado] = useState(null);
   const [detallesRenglon, setDetallesRenglon] = useState(null);
@@ -164,9 +171,11 @@ export default function PreliminaresScreen() {
       
       // Recargar los renglones asignados
       const actualizados = await obtenerRenglonesAsignados(db, idObra);
+      
       setRenglonesAsignados(actualizados);
       setRenglonesOrdenados(actualizados);
       setOrdenCambiado(false);
+
       
       Alert.alert('Éxito', 'Orden de renglones actualizado correctamente.');
     } catch (error) {
@@ -193,6 +202,7 @@ export default function PreliminaresScreen() {
     async (estaActiva = () => true) => {
       try {
         const primeros = await obtenerRenglonesFiltrados(db, TABLA_ID, LIMITE, 0);
+        
         const total = await contarRenglonesFiltrados(db, TABLA_ID);
         const elFiltro = await db.getFirstAsync(
           'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
@@ -204,7 +214,7 @@ export default function PreliminaresScreen() {
         const asignados =
           obra?.id != null ? await obtenerRenglonesAsignados(db, obra.id) : [];
         if (!estaActiva()) return;
-
+       
         setLaObra(obra ?? {});
         setTodos(total);
         setRenglones(primeros);
@@ -213,6 +223,7 @@ export default function PreliminaresScreen() {
         setCadenafiltro(elFiltro?.filtro ?? '');
         setFiltroVisible(Boolean(elFiltro?.valor));
         setRenglonesAsignados(asignados);
+
       } catch (error) {
         if (estaActiva()) {
           const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -226,14 +237,89 @@ export default function PreliminaresScreen() {
     [db, idObra]
   );
 
+  // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
+  useEffect(() => {    
+    if (String(refrescar) === 'true') {
+      cargarInicial();
+    }
+  }, [refrescar, cargarInicial]);
+
+  // Cuando se selecciona un objeto de obra desde ObjetosScreen (modo selección)
+  useEffect(() => {
+    if (!selectedObjeto || !objetoOrigenParaCambio) return;
+
+    const cambiarTodosRCaNuevoObjeto = async () => {
+      try {
+        const idObra = obra_id ?? laObra?.id;
+        if (!idObra) {
+          Alert.alert('Error', 'No se pudo identificar la obra activa.');
+          setSelectedObjeto(null);
+          setObjetoOrigenParaCambio(null);
+          return;
+        }
+        await db.runAsync(
+          'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE obra_id = ? AND objetodeobra_id = ?',
+          selectedObjeto.id,
+          idObra,
+          objetoOrigenParaCambio
+        );
+        const asignados = await obtenerRenglonesAsignados(db, idObra);
+        setRenglonesAsignados(asignados);
+        setSelectedObjeto(null);
+        setObjetoOrigenParaCambio(null);
+        Alert.alert(
+          'Éxito',
+          'Todos los renglones se cambiaron al nuevo objeto de obra.'
+        );
+      } catch (e) {
+        const detalle = e instanceof Error ? e.message : String(e);
+        Alert.alert('Error', `No se pudieron cambiar los renglones. ${detalle}`);
+        setSelectedObjeto(null);
+        setObjetoOrigenParaCambio(null);
+      }
+    };
+
+    cambiarTodosRCaNuevoObjeto();
+  }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id, refrescar]);
+
+  // Siempre recargar al entrar a la pantalla (useFocusEffect)
   useFocusEffect(
     useCallback(() => {
       let estaActiva = true;
-      cargarInicial(() => estaActiva);
+
+      const procesarCambioYRecargar = async () => {
+        // Procesar cambio de objeto pendiente antes de recargar datos
+        if (selectedObjeto && objetoOrigenParaCambio) {
+          const idObra = obra_id ?? laObra?.id;
+          if (idObra) {
+            try {
+              await db.runAsync(
+                'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE obra_id = ? AND objetodeobra_id = ?',
+                selectedObjeto.id,
+                idObra,
+                objetoOrigenParaCambio
+              );
+            } catch (e) {
+              const detalle = e instanceof Error ? e.message : String(e);
+              Alert.alert('Error', `No se pudieron cambiar los renglones. ${detalle}`);
+            }
+          }
+          setSelectedObjeto(null);
+          setObjetoOrigenParaCambio(null);
+        }
+        if (estaActiva) {
+          cargarInicial(() => estaActiva);
+        }
+      };
+
+      // No await aquí: useFocusEffect callback debe ser síncrono.
+      // La función async se ejecuta en segundo plano y usa estaActiva para evitar actualizaciones después del unmount.
+      procesarCambioYRecargar();
+
       return () => {
         estaActiva = false;
       };
-    }, [cargarInicial])
+    }, [cargarInicial, selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id])
   );
 
   const cargarMas = async () => {
@@ -273,6 +359,10 @@ export default function PreliminaresScreen() {
   function abrirModalFiltrado() {
     limpiarCampos();
     setModalVisible(true);
+  }
+
+  function toggleModoReducido() {
+    setModoReducido((prev) => !prev);
   }
 
   const ponerActivaLaObrayObjetodeobra = async (obraId, elObjetodeobra) => {
@@ -390,6 +480,7 @@ export default function PreliminaresScreen() {
             try {
               await eliminarObjetosDeLaObra(db, laObra.id, objeto.objetodeobra_id);
               setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
+              await actualizarPrecioObra(db, laObra.id);
             } catch (error) {
               Alert.alert(
                 'Error',
@@ -415,6 +506,7 @@ export default function PreliminaresScreen() {
             try {
               await eliminarRenglonAsignado(db, laObra.id, renglon.asignacion_id);
               setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
+               await actualizarPrecioObra(db, laObra.id);
             } catch (error) {
               const detalle =
                 error instanceof Error ? error.message : JSON.stringify(error);
@@ -429,12 +521,248 @@ export default function PreliminaresScreen() {
     );
   };
 
+  const actualizarNivel = async (orden, listadoId) =>{
+    return await db.runAsync(`UPDATE listadodecantidades SET listadodecantidades.orden = ? WHERE listadodecantidades.id = ?`, [orden, listadoId]);
+  };
+
+  const subirNivelRenglon = async (renglon) => {
+    if(!renglon || !renglon.orden){
+       Alert.alert('Error', 'No se pudo obtener el orden del renglón.');
+       return;
+    }
+    if(renglon.orden == 1){
+       Alert.alert('Error', 'No se puede subir el nivel porque ya es el primero.');
+    } else {
+    const orden = renglon.orden;
+    const renglonanterior = await db.getFirstSync(
+                                    'SELECT listadodecantidades.* FROM listadodecantidades WHERE obra_id = ? AND objetodeobra_id = ? AND  orden = ? ',
+                                    [renglon.obra_id, renglon.objetodeobra_id, orden - 1]
+                                  );
+    if(!renglonanterior){
+       Alert.alert('Error', 'No se encontró el renglón anterior.');
+       return;
+    }
+    await actualizarNivel(orden, renglonanterior.id);
+    await actualizarNivel(orden - 1, renglon.asignacion_id);
+     Alert.alert(
+      'Operación Exitosa',
+      'Se subió el nivel del renglón con éxito',
+      [{ text: 'OK' }]
+    );
+   }
+    
+    return;
+  };
+
+  const bajarNivelRenglon = async (renglon) => {
+    if(!renglon || !renglon.orden){
+       Alert.alert('Error', 'No se pudo obtener el orden del renglón.');
+       return;
+    }
+    const totalRenglones = await db.getFirstSync(
+                                    'SELECT COUNT(id) AS total FROM listadodecantidades WHERE obra_id = ? AND objetodeobra_id = ? ',
+                                    [renglon.obra_id, renglon.objetodeobra_id]
+                                  );
+
+    if(renglon.orden == totalRenglones.total){
+       Alert.alert('Error', 'No se puede bajar el nivel porque ya es el último.');
+    } else {
+    const orden = renglon.orden;
+    const renglonsiguiente = await db.getFirstSync(
+                                    'SELECT listadodecantidades.* FROM listadodecantidades WHERE obra_id = ? AND objetodeobra_id = ? AND  orden = ? ',
+                                    [renglon.obra_id, renglon.objetodeobra_id, orden + 1]
+                                  );
+    if(!renglonsiguiente){
+       Alert.alert('Error', 'No se encontró el renglón siguiente.');
+       return;
+    }
+    await actualizarNivel(orden, renglonsiguiente.id);
+    await actualizarNivel(orden + 1, renglon.asignacion_id);
+     Alert.alert(
+      'Operación Exitosa',
+      'Se bajó el nivel del renglón con éxito',
+      [{ text: 'OK' }]
+    );
+   }
+    
+    return;
+
+  };
+
+  const desglozarRenglon = async (renglon) => {
+    
+    let IDDesglozar;
+    let recursos;
+    if(renglon.IDRecurso){ //desglozar el IDRecurso
+      IDDesglozar = String(renglon.IDRecurso);
+      recursos = await db.getAllAsync(                
+        `SELECT rc.*, c.Norma, rt.tiporecurso, um.umedicion,
+          (SELECT perfilsalarial.Incremento FROM perfilsalarial JOIN obras ON obras.perfilsalarial_id = perfilsalarial.IDPerfilSalarial JOIN generales ON generales.obra_activa = obras.id LIMIT 1) AS Incremento
+          FROM crecursos c
+          LEFT JOIN recursos rn ON rn.IDRecurso = c.IDRecursoNorma
+          LEFT JOIN recursos rc ON rc.IDRecurso = c.IDRecurso          
+          LEFT JOIN recursotipos rt ON rt.idtiporecurso = rc.Tipo 
+          LEFT JOIN unidadesmedidas um ON um.um = rc.UM 
+          WHERE c.IDRecursoNorma = ?
+          `, [IDDesglozar]
+        );
+
+       
+        //return
+     
+    } else { //desglozar el IDRVariante   
+      IDDesglozar = String(renglon.IDRVariante);
+      recursos = await db.getAllAsync(
+        ` SELECT crvariantes.norma, recursos.*, recursotipos.tiporecurso,  unidadesmedidas.umedicion,
+          (SELECT perfilsalarial.Incremento FROM perfilsalarial JOIN obras ON obras.perfilsalarial_id = perfilsalarial.IDPerfilSalarial JOIN generales ON generales.obra_activa = obras.id LIMIT 1) AS Incremento
+          FROM crvariantes 
+          LEFT JOIN recursos ON recursos.IDRecurso = crvariantes.IDRecurso 
+          LEFT JOIN recursotipos ON recursotipos.idtiporecurso = recursos.Tipo 
+          LEFT JOIN unidadesmedidas ON unidadesmedidas.um = recursos.UM 
+          WHERE crvariantes.IDRVariante = ?
+          ORDER BY crvariantes.IDRecurso
+        `, [IDDesglozar]
+        );
+    }
+             
+        if (recursos.length == 0){
+           Alert.alert(
+            'Descomposición Incompleta',
+            'No es posible descomponer un Recurso Simple',
+            [{ text: 'OK' }]
+          );
+          return;
+        };
+        
+        const obra_id = renglon.obra_id;
+        const objetodeobra_id = renglon.objetodeobra_id;
+        let precio = 0;
+        const materiales = [];
+
+        recursos.forEach(rec => {  
+          
+          if(rec.Tipo == "1" || rec.Tipo == "S" || rec.Tipo == "J"){ 
+            materiales.push(rec);
+          }  else if(rec.Tipo == "2" || rec.Tipo == "N"){ 
+            precio = precio + (rec.Precio * rec.Norma * rec.Incremento) ;
+          } else {     
+            precio = precio + (rec.Precio * rec.Norma);
+          }              
+        });  
+        
+
+        // Para el renglón actual ponerle sin materiales
+        // primero hay que quitarle los materiales
+        const precioActual = renglon.IDRecurso ? (renglon.precioRecurso ?? renglon.precio) : renglon.precio;
+        const precioRecursoActual = renglon.IDRecurso ? renglon.precioRecurso : null;
+
+        await actualizarRenglonObra(
+          db,
+          renglon.asignacion_id,
+          renglon.obra_id,
+          renglon.objetodeobra_id,
+          renglon.IDSubEtapa,
+          renglon.cantidad,
+          precio,
+          precio,
+          `Recurso Descompuesto con ${materiales.length} Suministros`,
+          renglon.IDRecurso,
+          renglon.um,
+          renglon.descripcion,
+          0
+        );
+        // Marcar el renglón original como desglozado
+        await db.runAsync(
+          `UPDATE listadodecantidades SET desglozado = 1 WHERE id = ?`,
+          renglon.asignacion_id
+        );
+        // Agregar los suministros a la lista de cantidades con padre_id
+        const hijosCreados = [];
+        for (const rec of materiales) {
+            await agregarRCalObra(
+              db,
+              renglon.obra_id,
+              renglon.IDSubEtapa,
+              renglon.objetodeobra_id,
+              renglon.IDRVariante,
+              renglon.cantidad * rec.Norma,
+              rec.Precio,
+              rec.Precio, // precioRecurso
+              null, // observaciones
+              rec.IDRecurso,
+              rec.UM,
+              rec.Recurso,
+              '1', // conMateriales
+              null // orden se calculará abajo
+            );
+            // Obtener el ID del hijo recién creado (último insertado)
+            const hijo = await db.getFirstAsync(
+              `SELECT id FROM listadodecantidades 
+               WHERE obra_id = ? AND objetodeobra_id = ? AND desglozado_padre_id IS NULL 
+               ORDER BY id DESC LIMIT 1`,
+              [renglon.obra_id, renglon.objetodeobra_id]
+            );
+            if (hijo?.id) {
+              hijosCreados.push(hijo.id);
+              await db.runAsync(
+                `UPDATE listadodecantidades SET desglozado_padre_id = ? WHERE id = ?`,
+                renglon.asignacion_id,
+                hijo.id
+              );
+            }
+        }
+        // Recalcular órdenes: obtener todos los renglones del objetodeobra_id
+        // y reasignar orden secuencial asegurando que padre e hijos queden juntos
+        const todosRenglones = await db.getAllAsync(
+          `SELECT id, desglozado, desglozado_padre_id, orden FROM listadodecantidades 
+           WHERE obra_id = ? AND objetodeobra_id = ? 
+           ORDER BY COALESCE(desglozado_padre_id, id) ASC, 
+                    CASE WHEN desglozado = 1 THEN 0 ELSE 1 END ASC, 
+                    orden ASC, id ASC`,
+          [renglon.obra_id, renglon.objetodeobra_id]
+        );
+        let nuevoOrden = 0;
+        for (const r of todosRenglones) {
+          nuevoOrden++;
+          await db.runAsync(
+            `UPDATE listadodecantidades SET orden = ? WHERE id = ?`,
+            [nuevoOrden, r.id]
+          );
+        }
+        
+        cargarInicial();
+
+       Alert.alert(
+            'Descomposición Completada',
+            `Recurso Descompuesto con ${materiales.length} Suministros`,
+            [{ text: 'OK' }]
+          );
+
+    
+    return;
+  };
+
+
+
+  
+
   const exportarListado = async (destino) => {
     setExportando(true);
     setExportacionMensaje('');
     setExportacionError('');
+    let renglonesExportar = [];
 
-    if (renglonesAsignados.length === 0) {
+    if(objetodeobraExportar){
+      renglonesExportar = renglonesAsignados.filter(
+            (renglon) =>
+              String(renglon.objetodeobra_id) === String(objetodeobraExportar)
+          );
+    } else {
+      renglonesExportar = renglonesAsignados;
+    }
+       
+
+    if (renglonesExportar.length === 0) {
       setExportacionError('Agrega renglones a la obra antes de generar el Excel.');
       setExportando(false);
       return;
@@ -454,17 +782,18 @@ export default function PreliminaresScreen() {
           'CM',
           'Importe Total',
         ],
-        ...renglonesAsignados.map((renglon, index) => {
+        ...renglonesExportar.map((renglon, index) => {
           const cantidadNum = Number(renglon.cantidad) || 0;
           const precio = Number(renglon.precio) || 0;
+           
           return [
             index + 1,
             renglon.IDSubEtapa || '',
             renglon.IDRVariante || '',
-            renglon.suministro_nombre || '',
-            renglon.RVariante || '',
+            renglon.IDRecurso || '',
+            renglon.IDRecurso ? renglon.suministro_nombre : renglon.RVariante,
             cantidadNum,
-            renglon.suministro_unidad || renglon.umedicion || '',
+            renglon.IDRecurso ? renglon.suministro_unidad : renglon.umedicion,
             precio,
             '1',
             cantidadNum * precio,
@@ -595,6 +924,7 @@ export default function PreliminaresScreen() {
       setExportacionError(`No se pudo generar o compartir el Excel. ${detalle}`);
     } finally {
       setExportando(false);
+      setObjetodeobraExportar(null);
     }
   };
 
@@ -761,168 +1091,213 @@ export default function PreliminaresScreen() {
     }
   };
 
-  const importarCantidadesObjeto = async (objetodeobra_id_param) => {
-   
-    setObjetoImportando(objetodeobra_id_param);
-    setImportando(true);
-    setImportacionMensaje('');
-    setImportacionError('');
-
+  const cargarObjetosParaImportar = async () => {
     try {
-      const res = await DocumentPicker.getDocumentAsync({
-        type: [
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'application/zip',
-          '*/*',
-        ],
-        copyToCacheDirectory: true,
-      });
-
-      
-
-      if (res.canceled || !res.assets || res.assets.length === 0) {
-        setImportando(false);
-        setObjetoImportando(null);
-        return;
-      }
-
-      const uri = res.assets[0].uri;
-      let contenidoBase64;
-      try {
-        contenidoBase64 = await FileSystem.readAsStringAsync(uri, {
-          encoding: FileSystem.EncodingType.Base64,
-        });
-      } catch (readError) {
-        throw new Error('No se pudo leer el archivo Excel seleccionado.');
-      }
-      const zip = new PizZip(contenidoBase64);
-
-      const workbookXml = zip.file('xl/workbook.xml')?.asText() || '';
-      const sheetMatches =
-        workbookXml.match(/<sheet[^>]*name="([^"]*)"[^>]*>/g) || [];
-      const sheetNames = sheetMatches.map((m) => {
-        const match = m.match(/name="([^"]*)"/);
-        return match ? match[1] : '';
-      });
-
-       
-
-      let nombreDesdeHoja = sheetNames[0] || '';
-      let nombreObjetoFinal = 'default';
-      let objetodeobraIdFinal = objetodeobra_id_param;
-
-      if (nombreDesdeHoja.startsWith('LC-')) {
-        const nombreCandidato = nombreDesdeHoja.slice(3);
-        const objetoExistente = objetosdeobras?.find(
-          (o) => String(o.objetodeobra) === String(nombreCandidato)
-        );
-        if (objetoExistente) {
-          nombreObjetoFinal = nombreCandidato;
-          objetodeobraIdFinal = objetoExistente.id;
-        } else {
-          nombreObjetoFinal = nombreCandidato;
-          objetodeobraIdFinal = null;
-        }
-      } else {
-        nombreObjetoFinal = 'default';
-        objetodeobraIdFinal = null;
-      }
-
-      const sheetXml = zip.file('xl/worksheets/sheet1.xml')?.asText() || '';
-      const filas = sheetXml.match(/<row[^>]*>.*?<\/row>/gs) || [];
-
-      const datosRenglones = [];
-      let enCabecera = false;
-
-      for (const filaXml of filas) {
-        const celdas = filaXml.match(/<c[^>]*>([\s\S]*?)<\/c>/g) || [];
-        const valoresFila = [];
-
-        for (const celdaXml of celdas) {
-          let valor = '';
-          const inlineMatch = celdaXml.match(
-            /<is><t[^>]*>([\s\S]*?)<\/t><\/is>/
-          );
-          if (inlineMatch) {
-            valor = inlineMatch[1];
-          } else {
-            const vMatch = celdaXml.match(/<v>([\s\S]*?)<\/v>/);
-            if (vMatch) valor = vMatch[1];
-          }
-          valoresFila.push(valor);
-        }
-
-        const filaTexto = valoresFila.join(' | ');
-        if (
-          filaTexto.includes('Descripción') ||
-          filaTexto.includes('Código')
-        ) {
-          enCabecera = true;
-          continue;
-        }
-
-        if (!enCabecera) continue;
-        if (
-          valoresFila.length === 0 ||
-          valoresFila.every((v) => v.trim() === '')
-        )
-          continue;
-
-        const codigoRC = (valoresFila[1] || '').trim();
-        const descripcion = (valoresFila[3] || '').trim();
-        const cantidadRaw = (valoresFila[4] || '').trim();
-        const precioRaw = (valoresFila[6] || '').trim();
-
-        if (!codigoRC && !descripcion) continue;
-
-        const cantidadNum = Number(cantidadRaw) || 0;
-        const precioNum = Number(precioRaw) || 0;
-
-        datosRenglones.push({
-          IDRVariante: codigoRC,
-          RVariante: descripcion,
-          cantidad: cantidadNum,
-          precio: precioNum,
-          suministro_nombre: (valoresFila[2] || '').trim(),
-          IDSubEtapa: (valoresFila[0] || '').trim(),
-        });
-      }
-
-      if (datosRenglones.length === 0) {
-        throw new Error('No se encontraron renglones válidos en el archivo Excel.');
-      }
-
-      const obraIdFinal = idObra || objetodeobraIdFinal;
-      
-      for (const renglon of datosRenglones) {
-        // ✅ FIX 8: misma firma que handleAgregarRCalObra
-        await agregarRCalObra(
-          db,
-          obraIdFinal,
-          renglon.IDSubEtapa,
-          objetodeobraIdFinal,
-          renglon.IDRVariante,
-          renglon.cantidad,
-          renglon.precio,
-          `Importado: ${renglon.RVariante || ''}`
-        );
-      }
-
-      if (obraIdFinal) {
-        setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
-      }
-
-      setImportacionMensaje(
-        `Se importaron ${datosRenglones.length} renglón(es) correctamente.`
-      );
-    } catch (error) {
-      const detalle = error instanceof Error ? error.message : String(error);
-      setImportacionError(`No se pudo importar el listado. ${detalle}`);
-    } finally {
-      setImportando(false);
-      setObjetoImportando(null);
+      const objs = await obtenerObjetosdeobras(db);
+      setObjetosdeobras(objs);
+    } catch (e) {
+      Alert.alert('Error', 'No se pudieron cargar los objetos de obra.');
     }
   };
+
+  const importarCantidadesObjeto = async (objetodeobra_id_param) => {  
+  setImportando(true);
+  setImportacionMensaje('');
+  setImportacionError('');
+
+  try {
+    const res = await DocumentPicker.getDocumentAsync({
+      type: [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/zip',
+        '*/*',
+      ],
+      copyToCacheDirectory: true,
+    });
+
+    if (res.canceled || !res.assets || res.assets.length === 0) {
+      setImportando(false);
+      setObjetoImportando(null);
+      return;
+    }
+
+    const uri = res.assets[0].uri;
+    let contenidoBase64;
+
+    try {
+      const uriLocal = `${FileSystem.cacheDirectory}temp_import.xlsx`;
+      await FileSystem.copyAsync({ from: uri, to: uriLocal });
+      contenidoBase64 = await FileSystem.readAsStringAsync(uriLocal, {
+        encoding: 'base64',
+      });
+    } catch (readError) {
+      console.error('Error detallado:', readError);
+      throw new Error('No se pudo leer el archivo Excel seleccionado.');
+    }
+
+    const zip = new PizZip(contenidoBase64, { base64: true });
+    const workbookXml = zip.file('xl/workbook.xml')?.asText() || '';
+    /*const sheetMatches = workbookXml.match(/<sheet[^>]*name="([^"]*)"[^>]*>/g) || [];
+    
+    const sheetNames = sheetMatches.map((m) => {
+      const match = m.match(/name="([^"]*)"/);
+      return match ? match[1] : '';
+    });
+    */
+    /*
+    let nombreDesdeHoja = sheetNames[0] || '';
+    let nombreObjetoFinal = 'default';
+    let objetodeobraIdFinal = objetodeobra_id_param; 
+
+    if (nombreDesdeHoja.startsWith('LC-')) {
+      const nombreCandidato = nombreDesdeHoja.slice(3).trim();
+      const objetoExistente = objetosdeobras?.find(
+        (o) => String(o.objetodeobra).trim() === String(nombreCandidato)
+      );
+      
+      if (objetoExistente) {
+        nombreObjetoFinal = nombreCandidato;
+        objetodeobraIdFinal = objetoExistente.id;
+      } else {
+        nombreObjetoFinal = nombreCandidato;
+      }
+    } else {
+      nombreObjetoFinal = 'default';
+    }
+    */
+
+    let nombreObjetoFinal = objetodeobra_id_param;
+    let objetodeobraIdFinal = objetodeobra_id_param; 
+  /*
+    if (!objetodeobraIdFinal) {
+      throw new Error('No se pudo determinar el Objeto de Obra. Seleccione uno manualmente o revise el nombre de la hoja.');
+    }
+  */
+
+    const sheetXml = zip.file('xl/worksheets/sheet1.xml')?.asText() || '';
+    const filas = sheetXml.match(/<row[^>]*>.*?<\/row>/gs) || [];
+
+    const datosRenglones = [];
+    let enCabecera = false;
+    let montoTotalImportado = 0; // ✅ ACUMULADOR DE MONTO
+
+    for (const filaXml of filas) {
+      
+      const celdas = filaXml.match(/<c[^>]*>([\s\S]*?)<\/c>/g) || [];
+      const valoresFila = [];
+      
+      for (const celdaXml of celdas) {        
+        let valor = '';
+        const inlineMatch = celdaXml.match(/<is><t[^>]*>([\s\S]*?)<\/t><\/is>/);
+        if (inlineMatch) {
+          valor = inlineMatch[1];
+        } else {
+          const vMatch = celdaXml.match(/<v>([\s\S]*?)<\/v>/);
+          if (vMatch) valor = vMatch[1];
+        }
+        valoresFila.push(valor);
+      }
+      const filaTexto = valoresFila.join(' | ');
+      if (filaTexto.includes('Descripción') || filaTexto.includes('Código')) {
+        enCabecera = true;
+        continue;
+      }
+
+      if (!enCabecera) continue;
+      if (valoresFila.length === 0 || valoresFila.every((v) => v.trim() === '')) continue;
+      //valoresFila:  ["No.", "Etapa", "Código", "Suministro", "Descripción", "Cantidad", "Unidad Medida", "Precio", "CM", "Importe Total"]
+      /*ax6*/
+      const codigoRC = (valoresFila[2] || '').trim();
+      const IDRecurso = (valoresFila[3] || '').trim();
+      const descripcion = (valoresFila[4] || '').trim();
+      const cantidadRaw = (valoresFila[5] || '').trim();
+      const umRaw = (valoresFila[6] || '').trim();
+      const precioRaw = (valoresFila[7] || '').trim();
+      
+      /*
+      const codigoRC = (valoresFila[1] || '').trim();
+      const descripcion = (valoresFila[3] || '').trim();
+      const cantidadRaw = (valoresFila[4] || '').trim();
+      const umRaw = (valoresFila[5] || '').trim();
+      const precioRaw = (valoresFila[6] || '').trim();
+      */
+
+      if (!codigoRC && !descripcion) continue;
+
+      const cantidadNum = Number(cantidadRaw) || 0;
+      const precioNum = Number(precioRaw) || 0;
+
+      // ✅ SUMAMOS AL TOTAL
+      montoTotalImportado += (cantidadNum * precioNum);
+
+      let codigoFinal = String(codigoRC);
+      if (codigoFinal.length === 5 && !codigoFinal.startsWith('0')) {
+         codigoFinal = '0' + codigoFinal;
+      }
+
+      datosRenglones.push({
+        IDRVariante: codigoFinal,
+        descripcion: descripcion,
+        cantidad: cantidadNum,
+        precio: precioNum,
+        precioRecurso: null,
+        IDRecurso: IDRecurso,
+        IDSubEtapa: (valoresFila[1] || '').trim(),
+        um: umRaw,
+        cm: (valoresFila[8] || '').trim()
+      });
+    }
+
+    if (datosRenglones.length === 0) {
+      throw new Error('No se encontraron renglones válidos en el archivo Excel.');
+    }
+
+    const obraIdFinal = idObra;
+    const hoy = new Date();
+    const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+    for (const renglon of datosRenglones) {
+      await agregarRCalObra(
+        db,
+        obraIdFinal,
+        renglon.IDSubEtapa,
+        objetodeobraIdFinal,
+        renglon.IDRVariante,
+        renglon.cantidad,
+        renglon.precio,
+        renglon.precioRecurso,
+        `Renglón Importado el ${fecha} ${renglon.IDRecurso ? ', con el Suministro ' + renglon.descripcion : ''}`,
+        renglon.IDRecurso,
+        renglon.um || 'u',
+        renglon.descripcion,
+        renglon.cm
+      );
+    }
+
+    if (obraIdFinal) {
+      setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
+      await actualizarPrecioObra(db, obraIdFinal);
+    }
+
+    // ✅ MOSTRAMOS LA VENTANA EMERGENTE CON EL RESUMEN
+    const mensajeResumen = `Se importaron correctamente ${datosRenglones.length} renglón(es) al Objeto de Obra seleccionado.\n\nMonto Total Importado: $${montoTotalImportado.toFixed(2)}`;
+    
+    setImportacionMensaje(`Se importaron ${datosRenglones.length} renglón(es) correctamente.`); // Por si tienes un texto en pantalla
+    
+    Alert.alert(
+      'Importación Exitosa',
+      mensajeResumen,
+      [{ text: 'OK' }]
+    );
+
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    setImportacionError(`No se pudo importar el listado. ${detalle}`);
+    Alert.alert('Error de Importación', detalle);
+  } finally {
+    setImportando(false);
+    setObjetoImportando(null);
+  }
+};
 
   const preguntarDestinoExportacion = () => {
     setExportacionMensaje('');
@@ -942,7 +1317,7 @@ export default function PreliminaresScreen() {
   return (
     <View style={styles.contentContainer}>
       <ScreenHeader
-        title={'PRELIMINARES'}
+        title={'LISTADO DE CANTIDADES'}
         count={renglonesAsignados.length}
         onBack={() => router.back()}
       />
@@ -950,6 +1325,16 @@ export default function PreliminaresScreen() {
       <Text style={styles.headerFiltro}>
         {laObra.obra ? laObra.obra.toUpperCase() : ''}
       </Text>
+
+      <Pressable
+        accessibilityLabel="Alternar modo reducido"
+        onPress={toggleModoReducido}
+        style={styles.botonModoReducido}
+      >
+        <Text style={styles.botonModoReducidoTexto}>
+          {modoReducido ? 'Modo Completo' : 'Modo Reducido'}
+        </Text>
+      </Pressable>
 
       <View style={styles.listModeContainer}>
         <View style={styles.assignedListTitle}>
@@ -974,15 +1359,15 @@ export default function PreliminaresScreen() {
         </Link>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Importar cantidades de ${
-            1 || 'objeto de obra'
-          }`}
+          accessibilityLabel={`Importar cantidades de objeto de obra`}
           onPress={() => {
-            setObjetoImportando(1);
-            setImportModalVisible(true);
+            cargarObjetosParaImportar();
+            setModalSeleccionarObjetoImportarVisible(true);
           }}
-          style={styles.importObjetoButton}
-          
+          style={[styles.importObjetoButton,
+                    isPremiumDisabled()  && { opacity: 0.3 }]
+                  }
+           disabled={isPremiumDisabled()}
         >
           <FontAwesome5
             name="file-import"
@@ -1005,6 +1390,7 @@ export default function PreliminaresScreen() {
         data={renglonesAsignados}
         keyExtractor={(item) => String(item.asignacion_id)}
         renderItem={({ item, index }) => (
+            
           <View>
             {(index === 0 ||
               renglonesAsignados[index - 1].objetodeobra_id !==
@@ -1042,7 +1428,7 @@ export default function PreliminaresScreen() {
                     accessibilityLabel={`Exportar cantidades de ${
                       item.objetodeobra || 'objeto de obra'
                     }`}
-                    onPress={() => exportarObjetoDeObra(item.objetodeobra_id)}
+                    onPress={() => {setObjetodeobraExportar(item.objetodeobra_id); preguntarDestinoExportacion();/* exportarObjetoDeObra(item.objetodeobra_id)*/}}
                     style={styles.swipeChangeOOAction}
                     disabled={
                       objetoExportando === item.objetodeobra_id || exportando
@@ -1073,6 +1459,8 @@ export default function PreliminaresScreen() {
             )}
             <Swipeable
               renderRightActions={() => (
+                <>
+                
                 <RectButton
                   accessibilityRole="button"
                   accessibilityLabel={`Eliminar renglón ${item.IDRVariante} de la obra`}
@@ -1081,67 +1469,150 @@ export default function PreliminaresScreen() {
                 >
                   <FontAwesome5 name="trash" size={18} color="#fff" />
                 </RectButton>
+                
+                
+                <View style={{ flexDirection: 'column', justifyContent: 'space-between'}}>  
+                  <View>                
+                    <RectButton
+                      accessibilityRole="button"
+                      accessibilityLabel={`Subir nivel del renglón ${item.IDRVariante}`}
+                      onPress={() => subirNivelRenglon(item)}
+                      style={styles.swipeMoveActionUp}
+                    >
+                      <FontAwesome5 name="angle-up" size={18} color="#fff" />
+                    </RectButton>
+                    <Text style={{textAlign: 'center', color: '#4b86b4', fontWeight: 'bold'}}>{item.orden}</Text>
+                    <RectButton
+                      accessibilityRole="button"
+                      accessibilityLabel={`Bajar nivel del renglón ${item.IDRVariante}`}
+                      onPress={() => bajarNivelRenglon(item)}
+                      style={styles.swipeMoveActionDown}
+                    >
+                      <FontAwesome5 name="angle-down" size={18} color="#fff" />
+                    </RectButton>
+                  </View>
+                  <RectButton
+                    accessibilityRole="button"
+                    accessibilityLabel={`Desglozar el renglón ${item.IDRVariante}`}
+                    onPress={() => desglozarRenglon(item)}
+                    style={styles.swipeDesglozarAction}
+                  >
+                    <FontAwesome5 name="unlink" size={14} color="#fff" />
+                  </RectButton>
+          
+                </View>
+                </>
               )}
             >
-              <Pressable onPress={() => abrirModalDetalles(item)}>
-                <View style={commonStyles.detallesItemContainer}>
-                  <View style={{ flex: 1, flexDirection: 'row' }}>
-                    <Text style={styles.subetapa}>
-                      Etapa: <Text style={{fontWeight: 'bold'}}> {item.IDSubEtapa || ''} </Text>{item.SubEtapa || ''}
-                    </Text>
-                  </View>
-
-                  <View style={styles.assignedLineHeader}>
-                    
-                    <Text
-                      style={styles.assignedHierarchy}
-                      numberOfLines={2}
-                      ellipsizeMode="tail"
-                    >
-                      {[item.SobreGrupo, item.Grupo, item.SubGrupo]
-                        .filter(Boolean)
-                        .join(' | ') || 'Sin jerarquía'}
-                    </Text>
-                  </View>
-                  <Text style={styles.assignedDescription}>
-                   <Text style={{fontWeight: 'bold'}}>
-                      {item.IDRVariante}
-                    </Text> {item.RVariante || 'Renglón sin descripción'}
-                  </Text>
-                  {!!item.cm && (
-                    <Text style={styles.assignedNotes}>
-                      Incluyecdo los Materiales
-                    </Text>
-                  )}
-                  {!!item.suministro_nombre && (
-                    <Text style={styles.assignedNotes}>
-                      {`Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
-                    </Text>
-                  )}
-                  <View style={{ flex: 1, flexDirection: 'row',   justifyContent: 'space-between'}}>
-                    <Text style={styles.assignedPrice}>
-                      {item.cantidad} x {item.um || ''}
-                    </Text>
-                    <View style={{ flexDirection: 'row'}}>
-                      <Text style={styles.assignedPrice}>
-                        Precio: ${Number(item.precio ?? 0).toFixed(2)}
-                      </Text>
-                      <Text style={[styles.assignedPrice, {marginLeft: 10}]}>
-                        <Text>
-                        Costo: </Text>
-                        <Text >
-                        $
-                        {(
-                          Number(item.precio ?? 0) * Number(item.cantidad ?? 0)
-                        ).toFixed(2)}
+              <Pressable onPress={async () => {await activarObra(idObra);
+                                          router.push({ pathname: '/AgregarRenglonObra', 
+                                                      params: { id: String(item.asignacion_id),
+                                                      idrVariante: String(item.IDRVariante),
+                                                      conMateriales: String(item.cm) === "1" ? true : false,
+                                                      actualizar: true,
+                                                      listadodecantidadesID: item.asignacion_id } }
+                                                      )}
+            }
+              >
+                <View style={[
+                  commonStyles.detallesItemContainer,
+                  item.desglozado === 1 ? { backgroundColor: '#fff3cd', borderLeftWidth: 4, borderLeftColor: '#ffc107' } : {}
+                ]}>
+                  {modoReducido ? (
+                    <>
+                      <View style={{ flex: 1, flexDirection: 'row' }}>
+                        <Text style={styles.subetapa}>
+                          Etapa: <Text style={{fontWeight: 'bold'}}> {item.IDSubEtapa || ''} </Text>{item.SubEtapa || ''}
                         </Text>
+                      </View>
+                      <View style={styles.assignedLineHeader}>
+                        <Text
+                          style={styles.assignedHierarchy}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                        >
+                          {[item.SobreGrupo, item.Grupo, item.SubGrupo]
+                            .filter(Boolean)
+                            .join(' | ') || 'Sin jerarquía'}
+                        </Text>
+                      </View>
+                      <Text style={styles.assignedDescription}>
+                       <Text style={{fontWeight: 'bold'}}>
+                          {item.IDRVariante}
+                        </Text> {item.RVariante || 'Renglón sin descripción'}
                       </Text>
-                    </View>
-                  </View>
-                  {!!item.observaciones && (
-                    <Text style={styles.assignedNotes}>
-                      {item.observaciones}
-                    </Text>
+                      {!!item.suministro_nombre && (
+                        <Text style={styles.suministroAsignado}>
+                          {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
+                        </Text>
+                      )}
+                      {!!item.observaciones && (
+                        <Text style={styles.assignedNotes}>
+                          {item.observaciones}
+                        </Text>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <View style={{ flex: 1, flexDirection: 'row' }}>
+                        <Text style={styles.subetapa}>
+                          Etapa: <Text style={{fontWeight: 'bold'}}> {item.IDSubEtapa || ''} </Text>{item.SubEtapa || ''}
+                        </Text>
+                      </View>
+
+                      <View style={styles.assignedLineHeader}>
+                        
+                        <Text
+                          style={styles.assignedHierarchy}
+                          numberOfLines={2}
+                          ellipsizeMode="tail"
+                        >
+                          {[item.SobreGrupo, item.Grupo, item.SubGrupo]
+                            .filter(Boolean)
+                            .join(' | ') || 'Sin jerarquía'}
+                        </Text>
+                      </View>
+                      <Text style={styles.assignedDescription}>
+                       <Text style={{fontWeight: 'bold'}}>
+                          {item.IDRVariante}
+                        </Text> {item.RVariante || 'Renglón sin descripción'}
+                      </Text>
+                      {!!item.cm && (
+                        <Text style={styles.assignedNotes}>
+                          Incluyecdo los Materiales
+                        </Text>
+                      )}
+                      {!!item.suministro_nombre && (
+                        <Text style={styles.suministroAsignado}>
+                          {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
+                        </Text>
+                      )}
+                      <View style={{ flex: 1, flexDirection: 'row',   justifyContent: 'space-between'}}>
+                        <Text style={styles.assignedPrice}>
+                          {Number(item.cantidad).toFixed(4)} x {item.um || ''}
+                        </Text>
+                        <View style={{ flexDirection: 'row'}}>
+                          <Text style={styles.assignedPrice}>
+                            Precio: ${item.IDRecurso ? Number(item.precioRecurso ?? 0).toFixed(2) : Number(item.precio ?? 0).toFixed(2)}
+                          </Text>
+                          <Text style={[styles.assignedPrice, {marginLeft: 10}]}>
+                            <Text>
+                            Costo: </Text>
+                            <Text >
+                            $
+                            {(
+                              (item.IDRecurso ? Number(item.precioRecurso ?? 0) : Number(item.precio ?? 0)) * Number(item.cantidad ?? 0)
+                            ).toFixed(2)}
+                            </Text>
+                          </Text>
+                        </View>
+                      </View>
+                      {!!item.observaciones && (
+                        <Text style={styles.assignedNotes}>
+                          {item.observaciones}
+                        </Text>
+                      )}
+                    </>
                   )}
                 </View>
               </Pressable>
@@ -1229,58 +1700,68 @@ export default function PreliminaresScreen() {
         </View>
       </Modal>
 
-      {/* ===== MODAL IMPORTAR ===== */}
+      {/* ===== MODAL SELECCIONAR OBJETO PARA IMPORTAR ===== */}
       <Modal
-        visible={importModalVisible}
+        visible={modalSeleccionarObjetoImportarVisible}
         transparent
         animationType="fade"
         onRequestClose={() => {
-          if (!importando) setImportModalVisible(false);
+          setObjetoImportando(null);
+          setModalSeleccionarObjetoImportarVisible(false);
         }}
       >
         <View style={styles.importModalOverlay}>
           <View style={styles.importModalContainer}>
             <Text style={styles.importModalTitle}>
-              Importar cantidades de objeto de obra
+              Importar Listado a Objeto de Obra
             </Text>
             <Text style={styles.importModalMessage}>
-              {importando
-                ? 'Procesando el archivo Excel...'
-                : importacionError ||
-                  importacionMensaje ||
-                  'Selecciona un archivo Excel (.xlsx) para importar.'}
+              Selecciona el Objeto de Obra al que se importará el listado.
             </Text>
-            {!importando && !importacionError && !importacionMensaje && (
-              <View style={styles.importModalActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setImportModalVisible(false);
-                    importarCantidadesObjeto(objetoImportando);
-                  }}
-                  style={[styles.importModalButton, styles.importSaveButton]}
-                >
-                  <Text style={styles.importModalButtonText}>
-                    Seleccionar archivo Excel
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-            {!importando && (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setImportModalVisible(false)}
-                style={styles.importModalCancel}
+            <View style={styles.pickerWrapper}>
+              <NativePicker
+                selectedValue={objetoImportando ?? ''}
+                onValueChange={(value) => setObjetoImportando(value)}
               >
-                <Text style={styles.importModalCancelText}>
-                  {importacionError || importacionMensaje ? 'Cerrar' : 'Cancelar'}
+                {(objetosdeobras ?? []).map((oo) => (
+                  <NativePicker.Item key={oo.id} label={oo.objetodeobra} value={String(oo.id)} />
+                ))}
+              </NativePicker>
+            </View>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                marginTop: 16,
+              }}
+            >
+              <TouchableOpacity
+                style={commonStyles.buttonCancelar}
+                onPress={() => {
+                  setObjetoImportando(null);
+                  setModalSeleccionarObjetoImportarVisible(false);
+                }}
+              >
+                <Text style={commonStyles.buttonTextAgregar}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={commonStyles.buttonAgregar}
+                onPress={() => {
+                  importarCantidadesObjeto(objetoImportando);
+                  setModalSeleccionarObjetoImportarVisible(false);
+                  //setImportModalVisible(true);
+                }}
+              >
+                <Text style={commonStyles.buttonTextAgregar}>
+                  Seleccionar
                 </Text>
-              </Pressable>
-            )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
 
+     
       {/* ===== MODAL DETALLE DEL RENGLÓN ===== */}
       <Modal
         visible={modalDetalleVisible}
@@ -1747,20 +2228,20 @@ export default function PreliminaresScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContainer}>
             <Text style={styles.modalTitle}>Cambiar objeto de obra</Text>
-            <Picker
+            <NativePicker
               selectedValue={objetoDestino}
               onValueChange={(v) => setObjetoDestino(v)}
             >
               {objetosDeObra.map(o => (
-                <Picker.Item key={o.id} label={o.objetodeobra} value={String(o.id)} />
+                <NativePicker.Item key={o.id} label={o.objetodeobra} value={String(o.id)} />
               ))}
-            </Picker>
+            </NativePicker>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
               <TouchableOpacity onPress={() => setModalCambiarOOVisible(false)}>
                 <Text>Cancelar</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={confirmarCambioObjetoDeObra}>
-                <Text>Confirmar</Text>
+              <TouchableOpacity onPress={() => setModalCambiarOOVisible(false)}>
+                <Text>Cerrar</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1779,7 +2260,7 @@ export default function PreliminaresScreen() {
         <View style={styles.exportModalOverlay}>
           <View style={styles.exportModalContainer}>
             <Text style={styles.exportModalTitle}>
-              Exportar listado de cantidades
+              Exportar Listado de Cantidades
             </Text>
             <Text style={styles.exportModalMessage}>
               {exportando
@@ -1877,6 +2358,22 @@ const styles = StyleSheet.create({
     fontFamily: 'FiraSans_400Regular',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  botonModoReducido: {
+    backgroundColor: '#e8f0fe',
+    borderWidth: 1,
+    borderColor: '#4b86b4',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginHorizontal: 10,
+    marginBottom: 6,
+    alignSelf: 'flex-start',
+  },
+  botonModoReducidoTexto: {
+    color: '#192f6a',
+    fontSize: 13,
+    fontWeight: '600',
   },
   logo: {
     width: 50,
@@ -2087,6 +2584,36 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     marginHorizontal: 2
   },
+  swipeMoveActionUp: {
+    backgroundColor: '#4b86b4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 30,
+    marginTop: 4,
+    marginBottom: -4,
+    borderRadius: 6,
+    marginHorizontal: 2
+  },
+  swipeMoveActionDown: {
+    backgroundColor: '#4b86b4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 30,
+    marginBottom: 4,
+    marginTop: -4,
+    borderRadius: 6,
+    marginHorizontal: 2
+  },
+  swipeDesglozarAction: {
+    backgroundColor: '#e67e22',
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 30,
+    height: 30,
+    marginVertical: 5,
+    borderRadius: 6,
+    marginHorizontal: 2
+  },
   swipeChangeOOAction: {
     backgroundColor: '#4b86b4',
     justifyContent: 'center',
@@ -2154,6 +2681,10 @@ const styles = StyleSheet.create({
   assignedNotes: {
     fontSize: 12,
     color: '#555',
+    marginTop: 3,
+  },
+  
+  suministroAsignado: {    
     marginTop: 3,
   },
   exportModalOverlay: {
@@ -2271,3 +2802,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 });
+
+
+//<row r="5"><c r="A5"><v>4</v></c><c r="B5"><v>1001</v></c><c r="C5"><v>11141</v></c><c r="D5" t="inlineStr"><is><t xml:space="preserve">ABRAZADERA GALVANIZADA SENCILLA DE UN TORNILLO 1&quot;</t></is></c><c r="E5" t="inlineStr"><is><t xml:space="preserve">DE MARABU CLARO, MANUAL</t></is></c><c r="F5"><v>1</v></c><c r="G5" t="inlineStr"><is><t xml:space="preserve">u</t></is></c><c r="H5"><v>25.110001</v></c><c r="I5" t="inlineStr"><is><t xml:space="preserve">1</t></is></c><c r="J5"><v>25.110001</v></c></row>

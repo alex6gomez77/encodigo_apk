@@ -54,7 +54,7 @@ export default function PrincipalScreen() {
   return (
     <View style={styles.container}>          
         
-        <View style={styles.contenedorPrincipal}>
+        <View style={[styles.contenedorPrincipal, { position: 'relative', width: '100%', height: 300, paddingBottom: 20 }]}>
           {/* Texto de fondo */}
          
           
@@ -69,7 +69,7 @@ export default function PrincipalScreen() {
             </Pressable>
           </Link>
         </View>
-        
+        <Text style={{color:'#ffffff', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>SOLO DE PRUEBA</Text>
       
 
       <View style={styles.resumenContainer2}>
@@ -107,9 +107,9 @@ export default function PrincipalScreen() {
             end={{ x: 1, y: 1 }}
             style={styles.gradienteResumenContainer}
           >
-          <Link href="/Generales" asChild>
+          <Link href="/Configuracion" asChild>
             <Pressable style={{alignItems: 'center'}}>
-            <FontAwesome5 name="sliders-h" size={30} color="#192f6a" />
+            <FontAwesome5 name="cogs" size={30} color="#192f6a" />
             <Text 
               style={styles.cabecera}
               adjustsFontSizeToFit
@@ -276,7 +276,7 @@ export default function PrincipalScreen() {
       </View>
 
       
-    <View style={{alignItems: 'center', flexDirection: 'row', marginTop: 'auto', justifyContent: 'space-around'}}>
+     <View style={{alignItems: 'center', flexDirection: 'row', marginTop: 'auto', justifyContent: 'space-around'}}>
      
       <Link href="/Ayuda" style={{  color: '#3b5998', fontSize: 14, flexDirection: 'row', alignItems: 'center', marginRight: '30%' }} >
         <FontAwesome5 name="question-circle" size={14} color="#3b5998" /> Ayuda
@@ -284,8 +284,7 @@ export default function PrincipalScreen() {
      
       <Link href="/About" style={{ color: '#3b5998', fontSize: 14 }} >
       <FontAwesome5 name="info-circle" size={14} color="#3b5998" /> Acerca de...
-      </Link>
-     
+      </Link>      
      </View> 
     </View>
   );

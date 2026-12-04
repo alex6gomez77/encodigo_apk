@@ -23,6 +23,7 @@ export default function ObjetosScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const seleccion = String(params.seleccion) === 'true';
+  const origen = String(params.origen ?? ''); // 'preliminares', 'agregar-renglon', 'configuracion', etc.
   const { setSelectedObjeto } = useObjetoSelection();
   const [objetos, setObjetos] = useState([]);
   const [modalVisible, setModalVisible] = useState(false);
@@ -105,7 +106,15 @@ export default function ObjetosScreen() {
       if (seleccion) {
         const objeto = objetos.find(item => String(item.id) === String(id));
         if (objeto) setSelectedObjeto(objeto);
-        if (router.canGoBack()) {
+        
+        // Navegar a la pantalla origen en lugar de router.back() para forzar refresh
+        if (origen === 'preliminares') {
+          router.replace({ pathname: '/Preliminares', params: { refrescar: 'true' } });
+        } else if (origen === 'agregar-renglon') {
+          router.replace({ pathname: '/AgregarRenglonObra', params: { refrescar: 'true' } });
+        } else if (origen === 'configuracion') {
+          router.replace('/Configuracion');
+        } else if (router.canGoBack()) {
           router.back();
         }
       }
