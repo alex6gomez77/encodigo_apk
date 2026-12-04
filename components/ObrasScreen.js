@@ -25,11 +25,8 @@ import { Platform } from 'react-native';
 import * as Sharing from 'expo-sharing';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
-//import { PLANTILLA_LISTADO_BASE64 } from '../assets/listadodecantidadesBase64';
 
 import CryptoJS from 'crypto-js';
-//import PizZip from 'pizzip';
-//import Docxtemplater from 'docxtemplater';
 import { Buffer } from 'buffer';
 import { actualizarFiltro, actualizarPrecioObra, contarObrasFiltradas, eliminarFiltro, establecerObraActiva, obtenerObras, obtenerObrasFiltradas, obtenerRenglonesAsignados } from '../db/database';
 global.Buffer = global.Buffer || Buffer;
@@ -604,6 +601,10 @@ const exportarListado = async (destino) => {
       WHERE listadodecantidades.obra_id = ?
     `, [obra_id]);
 
+     const misRenglones = await db.getAllAsync(`SELECT DISTINCT IDRVariante
+                                                  FROM listadodecantidades
+                                                  WHERE obra_id`, [obra_id]);
+
     // ─────────────────────────────────────────────
     // 2. Datos de cabecera
     // ─────────────────────────────────────────────
@@ -688,18 +689,93 @@ const exportarListado = async (destino) => {
       });
       });
       */
+/*
 
+  "Grupo": "CIMIENTOS", 
+  "IDGrupo": "041", 
+  "IDRVariante": "041424", 
+  "IDRecurso": "0002204345", 
+  "IDSobreGrupo": "04", 
+  "IDSubEtapa": "1101", 
+  "IDSubGrupo": "0414", 
+  "RVariante": "CON CUALQUIER CALIDAD DE HORMIGON", 
+  "SobreGrupo": "HORMIGON FUNDIDO IN SITU", 
+  "SubEtapa": "CIMENTACIONES", 
+  "SubGrupo": "CORRIDOS VERTIDO MANUALMENTE", 
+  "cantidad": 10, 
+  "cm": 0, 
+  "descripcion": null, 
+  "desglozado": 0, 
+  "desglozado_padre_id": null, 
+  "id": 17, 
+  "importe": null,
+   "importeRecurso": null, 
+   "objetodeobra_id": 2, 
+   "obra_id": 21, 
+   "observaciones": "Recurso Descompuesto con 4 Suministros",
+    "orden": 1, 
+    "perfilsalarial_id": null, 
+    "precio": 206.51073319999998, 
+    "precioRecurso": 206.51073319999998, 
+    "suministro_nombre": "HORMIGON 250KG/CM2 100% GRAVIL.HECH.OBRA C/HORM.ESTAC.", 
+  "um": "m3"
+      {"Grupo": "CIMIENTOS", 
+        "IDGrupo": "041", 
+        "IDRVariante": "041424", 
+        "IDRecurso": "4421040101", 
+        "IDSobreGrupo": "04", 
+        "IDSubEtapa": "1101", 
+        "IDSubGrupo": "0414", 
+        "RVariante": "CON CUALQUIER CALIDAD DE HORMIGON", 
+        "SobreGrupo": "HORMIGON FUNDIDO IN SITU", 
+        "SubEtapa": "CIMENTACIONES", 
+        "SubGrupo": "CORRIDOS VERTIDO MANUALMENTE", 
+        "cantidad": 5.12, 
+        "cm": 1, 
+        "descripcion": "ARENA ARTIFICIAL GRADO A DE 800 KG/CM2 O MAS (CIUDAD DE LA HABANA)", 
+        "desglozado": 0, 
+        "desglozado_padre_id": null, 
+        "id": 21, 
+        "importe": null, 
+        "importeRecurso": null, 
+        "objetodeobra_id": 2, 
+        "obra_id": 21, 
+        "observaciones": null, 
+        "orden": 5, 
+        "perfilsalarial_id": null, 
+        "precio": 171.9, 
+        "precioRecurso": 664.1, 
+        "suministro_nombre": "ARENA ARTIFICIAL GRADO A DE 800 KG/CM2 O MAS (CIUDAD DE LA HABANA)", 
+        "um": "m3"}
+*/
             // En lugar de iterar todos, primero separamos los RC principales y sus suministros
       // Consideramos RC principal a los que NO tienen desglozado_padre_id
-      const renglonesPrincipales = renglonesFiltrados.filter(r => !r.desglozado_padre_id);
+      //const renglonesPrincipales = renglonesFiltrados.filter(r => !r.desglozado_padre_id);
+      const renglonesPrincipales = renglonesFiltrados.filter(r => r.IDRVariante);
+      
       
       // Agrupamos los suministros por el ID de su padre
+      
       const suministrosPorPadre = {};
+      const suministrosDelRC = {};
       renglonesFiltrados.filter(r => r.desglozado_padre_id).forEach(sm => {
         const padreId = String(sm.desglozado_padre_id);
         if (!suministrosPorPadre[padreId]) suministrosPorPadre[padreId] = [];
         suministrosPorPadre[padreId].push(sm);
       });
+
+      renglonesFiltrados.filter(r => r.IDRVariante).forEach(sm => {
+        const IDRVariante = String(sm.IDRVariante);
+        if (!suministrosDelRC[IDRVariante]) suministrosDelRC[IDRVariante] = [];
+        suministrosDelRC[IDRVariante].push(sm);
+      });
+
+      
+     
+
+      console.log('misRenglones',misRenglones);
+
+    //  console.log('renglonesPrincipales',renglonesPrincipales);
 
       renglonesPrincipales.forEach(f => {
         const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
@@ -707,53 +783,64 @@ const exportarListado = async (destino) => {
         if (!etapasMap.has(etapaKey)) {
           etapasMap.set(etapaKey, {
             etapa: etapaKey,
-            renglones: []
+            renglones: [],
+            suministros: []
           });
         }
 
         const cantidadRC = Number(f.cantidad ?? 0);
-        const precioRC = Number(f.precio ?? 0);
+        const precioRC = f.suministro_nombre ? Number(f.precioRecurso ?? 0) : Number(f.precio ?? 0);
         const importeRC = cantidadRC * precioRC;
-
+/*
         // Buscamos los suministros de este RC
-        const suministrosDeEsteRC = suministrosPorPadre[String(f.id)] || [];
+        //const suministrosDeEsteRC = suministrosPorPadre[String(f.id)] || [];
+        const suministrosDeEsteRC = suministrosDelRC[String(f.IDRVariante)] || [];
 
         // Preparamos el arreglo de suministros para docxtemplater
+        
         const suministrosData = suministrosDeEsteRC.map(sm => {
           const cantSum = Number(sm.cantidad ?? 0);
-          const precioSum = Number(sm.precioRecurso ?? sm.precio ?? 0);
+          const precioSum = Number(sm.precioRecurso ?? 0);
           const impSum = cantSum * precioSum;
 
           return {
             codigo_sm: sm.IDRecurso ? String(sm.IDRecurso) : '',
             descripcion_sm: sm.suministro_nombre ?? sm.descripcion ?? '',
-            c_sm: cantSum.toFixed(2),
+            c_sm: cantSum.toFixed(4),
             u_sm: sm.um ?? '',
             p_sm: precioSum.toFixed(2),
             i_sm: impSum.toFixed(2),
           };
         });
+        */
 
-        etapasMap.get(etapaKey).renglones.push({
-          // Jerarquía
-          codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
-          seccion: f.SobreGrupo ?? '',
-          codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
-          capitulo: f.Grupo ?? '',
-          codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
-          subcapitulo: f.SubGrupo ?? '',
-          
-          // Datos del Renglón Constructivo
-          codigo_rc: f.IDRVariante ? String(f.IDRVariante) : '',
-          descripcion_rc: f.RVariante ?? f.descripcion ?? '',
-          c_rc: cantidadRC.toFixed(2),
-          u_rc: f.um ?? '',
-          p_rc: precioRC.toFixed(2),
-          i_rc: importeRC.toFixed(2),
-          
-          // ✅ Enviamos el arreglo de suministros (vacío si no tiene)
-          suministros: suministrosData
-        });
+        console.log('renglón', f)
+        
+          etapasMap.get(etapaKey).renglones.push({
+            // Jerarquía
+            codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
+            seccion: f.SobreGrupo ?? '',
+            codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
+            capitulo: f.Grupo ?? '',
+            codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
+            subcapitulo: f.SubGrupo ?? '',
+            
+            // Datos del Renglón Constructivo
+            renglon: {
+            codigo_rc: f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante),
+            descripcion_rc:  f.suministro_nombre ?? f.RVariante ?? '',
+            c_rc: cantidadRC.toFixed(4),
+            u_rc: f.um ?? '',
+            p_rc: precioRC.toFixed(2),
+            i_rc: importeRC.toFixed(2),
+            }
+           
+          });
+          /*
+           etapasMap.get(etapaKey).suministros.push({
+            suministrosData
+          });
+       */
       });
 
       gastototal += Number(objetodeobra.subtotal ?? 0);
