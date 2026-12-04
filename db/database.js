@@ -1123,4 +1123,21 @@ export const contarSuministros = async (db, filtro = '', tipos = null) => {
     ...parametros
   );
   return row?.total ?? 0;
+};export const obtenerComponentesSuministro = async (db, idRecurso) => {
+  try {
+    return await db.getAllAsync(
+      `SELECT rc.*, c.Norma, rt.tiporecurso, um.umedicion,
+        (SELECT perfilsalarial.Incremento FROM perfilsalarial JOIN obras ON obras.perfilsalarial_id = perfilsalarial.IDPerfilSalarial JOIN generales ON generales.obra_activa = obras.id LIMIT 1) AS Incremento
+        FROM crecursos c
+        LEFT JOIN recursos rn ON rn.IDRecurso = c.IDRecursoNorma
+        LEFT JOIN recursos rc ON rc.IDRecurso = c.IDRecurso
+        LEFT JOIN recursotipos rt ON rt.idtiporecurso = rc.Tipo
+        LEFT JOIN unidadesmedidas um ON um.um = rc.UM
+        WHERE c.IDRecursoNorma = ?`,
+      [idRecurso]
+    );
+  } catch (e) {
+    console.warn('obtenerComponentesSuministro error', e);
+    return [];
+  }
 };

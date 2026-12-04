@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   StyleSheet,
   TextInput,
@@ -15,7 +16,7 @@ import { AppText as Text } from './AppText';
 import ScreenHeader from './ScreenHeader';
 import { commonStyles } from '../styles/commonStyles';
 import { useSuministroSelection } from '../contexts/SuministroSelectionContext';
-import { contarSuministros, obtenerSuministros } from '../db/database';
+import { contarSuministros, obtenerSuministros, obtenerComponentesSuministro } from '../db/database';
 
 const PAGE_SIZE = 50;
 
@@ -42,6 +43,31 @@ export default function SuministrosScreen() {
   const [cargandoMas, setCargandoMas] = useState(false);
   const [errorCarga, setErrorCarga] = useState('');
   const [selectedTipos, setSelectedTipos] = useState(TIPOS.map((t) => t.id));
+  const [descripcionItem, setDescripcionItem] = useState(null);
+  const [componentesSemielaborado, setComponentesSemielaborado] = useState([]);
+
+  useEffect(() => {
+    let cancelado = false;
+    const cargar = async () => {
+      if (!descripcionItem) {
+        setComponentesSemielaborado([]);
+        return;
+      }
+      const tipo = String(descripcionItem.tiporecurso || '').toUpperCase();
+      if (tipo.includes('SEMIELAB') || tipo.includes('JUEGO')) {
+        try {
+          const comps = await obtenerComponentesSuministro(db, descripcionItem.IDRecurso);
+          if (!cancelado) setComponentesSemielaborado(comps || []);
+        } catch (e) {
+          if (!cancelado) setComponentesSemielaborado([]);
+        }
+      } else {
+        setComponentesSemielaborado([]);
+      }
+    };
+    cargar();
+    return () => { cancelado = true; };
+  }, [descripcionItem, db]);
 
   const modoSeleccion = params.soloMateriales === '1';
 
@@ -153,26 +179,44 @@ export default function SuministrosScreen() {
       : undefined;
 
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Seleccionar ${item.Recurso}, código ${item.IDRecurso}`}
-        onPress={onPress}
-        style={commonStyles.detallesItemContainer}
-      >
-        <View style={styles.supplyHeader}>
-          <Text style={styles.supplyType}>
-            {item.tiporecurso || 'SUMINISTRO'}
+      <View style={{ position: 'relative' }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Seleccionar ${item.Recurso}, código ${item.IDRecurso}`}
+          onPress={onPress}
+          style={commonStyles.detallesItemContainer}
+        >
+          <View style={styles.supplyHeader}>
+            <Text style={styles.supplyType}>
+              {item.tiporecurso || 'SUMINISTRO'}
+            </Text>
+            <Text style={styles.supplyCode}>{item.IDRecurso}</Text>
+          </View>
+          <Text style={styles.supplyName}>
+            {item.Recurso || '(Sin descripción)'}
           </Text>
-          <Text style={styles.supplyCode}>{item.IDRecurso}</Text>
-        </View>
-        <Text style={styles.supplyName}>
-          {item.Recurso || '(Sin descripción)'}
-        </Text>
-        <Text style={styles.supplyDetails}>
-          {`Precio: $${Number(item.Precio ?? 0).toFixed(2)} | Unidad: ${item.umedicion || item.UM || '—'} `}
-          {Number(item.Peso) > 0 ? `  |  Peso: ${Number(item.Peso).toFixed(4)} kg` : ''}
-        </Text>
-      </Pressable>
+          <Text style={styles.supplyDetails}>
+            {`Precio: $${Number(item.Precio ?? 0).toFixed(2)} | Unidad: ${item.umedicion || item.UM || '—'} `}
+            {Number(item.Peso) > 0 ? `  |  Peso: ${Number(item.Peso).toFixed(4)} kg` : ''}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ver descripción completa"
+          onPress={() => setDescripcionItem(item)}
+          style={{
+            position: 'absolute',
+            right: 8,
+            bottom: 8,
+            backgroundColor: '#4b86b4',
+            borderRadius: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
+          }}
+        >
+          <FontAwesome5 name="eye" size={12} color="#fff" />
+        </Pressable>
+      </View>
     );
   };
 
@@ -275,6 +319,49 @@ export default function SuministrosScreen() {
         <Pressable style={commonStyles.buttonFlotante}>
           <FontAwesome5 name="plus" size={20} color="#fff" />
         </Pressable>
+      )}
+      {descripcionItem && (
+        <Modal
+          visible={!!descripcionItem}
+          animationType="slide"
+          transparent
+          onRequestClose={() => setDescripcionItem(null)}
+        >
+          <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
+            <View style={{ height: '90%', backgroundColor: '#fff', borderTopLeftRadius: 12, borderTopRightRadius: 12, padding: 16 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <Text style={{ fontSize: 16, fontWeight: 'bold' }}>Descripción completa</Text>
+                <Pressable onPress={() => setDescripcionItem(null)}>
+                  <FontAwesome5 name="times" size={18} color="#333" />
+                </Pressable>
+              </View>
+              <Text style={{ fontSize: 13, color: '#555', marginBottom: 8 }}>
+                {descripcionItem.tiporecurso || 'SUMINISTRO'} · {descripcionItem.IDRecurso}
+              </Text>
+              <Text style={{ fontSize: 15, lineHeight: 22 }}>
+                {descripcionItem.Recurso || '(Sin descripción)'}
+              </Text>
+              {componentesSemielaborado.length > 0 && (
+                <View style={{ marginTop: 16 }}>
+                  <Text style={{ fontSize: 14, fontWeight: 'bold', marginBottom: 8 }}>Componentes</Text>
+                  {componentesSemielaborado.map((c, i) => (
+                    <View key={i} style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#eee' }}>
+                      <Text style={{ fontSize: 13, fontWeight: '600' }}>{c.Recurso || '(Sin descripción)'}</Text>
+                      <Text style={{ fontSize: 12, color: '#555' }}>
+                        {c.IDRecurso} · Norma: {Number(c.Norma ?? 0).toFixed(4)} x {c.umedicion || c.UM || '—'}
+                        {c.Precio ? ` · Precio: $${Number(c.Precio).toFixed(2)}` : ''}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+              <Text style={{ fontSize: 13, color: '#555', marginTop: 12 }}>
+                {`Precio: $${Number(descripcionItem.Precio ?? 0).toFixed(2)} | Unidad: ${descripcionItem.umedicion || descripcionItem.UM || '—'} `}
+                {Number(descripcionItem.Peso) > 0 ? `  |  Peso: ${Number(descripcionItem.Peso).toFixed(4)} kg` : ''}
+              </Text>
+            </View>
+          </View>
+        </Modal>
       )}
       </>
     );

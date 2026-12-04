@@ -7,7 +7,7 @@ import { AppText as Text } from './AppText';
 import ScreenHeader from './ScreenHeader';
 import { commonStyles } from '../styles/commonStyles';
 import Checkbox from 'expo-checkbox';
-import { obtenerDetallesDelRenglon, obtenerRenglonPorId } from '../db/database';
+import { obtenerDetallesDelRenglon, obtenerRenglonPorId, obtenerComponentesSuministro } from '../db/database';
 import { useSuministroSelection } from '../contexts/SuministroSelectionContext';
 
 const resumenRenglon = [
@@ -26,6 +26,7 @@ export default function DetalleRenglonScreen() {
   const { selectedSuministro, setSelectedSuministro } = useSuministroSelection();
   const [renglon, setRenglon] = useState(null);
   const [detalles, setDetalles] = useState([]);
+  const [componentesSuministro, setComponentesSuministro] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [elementosDesplegados, setElementosDesplegados] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
@@ -72,6 +73,29 @@ export default function DetalleRenglonScreen() {
    useEffect(() => {
     setElementosDesplegados(!selectedSuministro);
    }, [selectedSuministro]);
+
+  useEffect(() => {
+    let cancelado = false;
+    const cargar = async () => {
+      if (!selectedSuministro?.IDRecurso) {
+        setComponentesSuministro([]);
+        return;
+      }
+      const tipo = String(selectedSuministro.tiporecurso || '').toUpperCase();
+      if (tipo.includes('SEMIELAB') || tipo.includes('JUEGO')) {
+        try {
+          const comps = await obtenerComponentesSuministro(db, selectedSuministro.IDRecurso);
+          if (!cancelado) setComponentesSuministro(comps || []);
+        } catch (e) {
+          if (!cancelado) setComponentesSuministro([]);
+        }
+      } else {
+        setComponentesSuministro([]);
+      }
+    };
+    cargar();
+    return () => { cancelado = true; };
+  }, [selectedSuministro, db]);
 
   const agregarAlObra = () => {
     if (!renglon?.IDRVariante) return;
@@ -254,9 +278,22 @@ export default function DetalleRenglonScreen() {
 
 
                     
-                  </Text>
-                  
-                </>
+                   </Text>
+                   {componentesSuministro.length > 0 && (
+                     <View style={{ marginTop: 10, padding: 8, backgroundColor: '#f5f7fa', borderRadius: 6 }}>
+                       <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#192f6a', marginBottom: 6 }}>Componentes del suministro:</Text>
+                       {componentesSuministro.map((c, i) => (
+                         <View key={i} style={{ paddingVertical: 4, borderBottomWidth: i < componentesSuministro.length - 1 ? 1 : 0, borderBottomColor: '#e0e0e0' }}>
+                           <Text style={{ fontSize: 12, fontWeight: '600', color: '#192f6a' }}>{c.Recurso}</Text>
+                           <Text style={{ fontSize: 11, color: '#555' }}>
+                             {c.IDRecurso} · Norma: {Number(c.Norma ?? 0).toFixed(4)} x {c.umedicion || c.UM || '—'}
+                             {c.Precio ? ` · $${Number(c.Precio).toFixed(2)}` : ''}
+                           </Text>
+                         </View>
+                       ))}
+                     </View>
+                   )}
+                 </>
               )}
             </View>
           </ScrollView>
