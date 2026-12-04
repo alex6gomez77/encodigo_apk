@@ -625,6 +625,84 @@ const exportarListado = async (destino) => {
       fechahoy: fecha1
     };
 
+        // ─────────────────────────────────────────────
+    // 3. Agrupar datos: Objetos -> Etapas -> Secciones -> Renglones
+    // ─────────────────────────────────────────────
+    let gastototal = 0;
+
+    const objetosdeObras = losObjetosdeObra.map(objetodeobra => {
+      const renglonesFiltrados = listadeCantidades.filter(
+        f => String(f.objetodeobra_id) === String(objetodeobra.objetodeobra_id)
+      );
+
+      // Agrupar por Etapa
+      const etapasMap = new Map();
+      renglonesFiltrados.forEach(f => {
+        // 1. Clave de Etapa
+        const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
+        
+        if (!etapasMap.has(etapaKey)) {
+          etapasMap.set(etapaKey, {
+            etapa: etapaKey,
+            seccionesMap: new Map() // Usaremos un Map para agrupar por jerarquía
+          });
+        }
+
+        // 2. Clave de Sección (Jerarquía)
+        const seccionKey = `${f.IDSobreGrupo || ''} ${f.SobreGrupo || ''} | ${f.IDGrupo || ''} ${f.Grupo || ''} | ${f.IDSubGrupo || ''} ${f.SubGrupo || ''}`;
+        const etapaObj = etapasMap.get(etapaKey);
+        
+        if (!etapaObj.seccionesMap.has(seccionKey)) {
+          etapaObj.seccionesMap.set(seccionKey, {
+            codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
+            seccion: f.SobreGrupo ?? '',
+            codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
+            capitulo: f.Grupo ?? '',
+            codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
+            subcapitulo: f.SubGrupo ?? '',
+            renglones: [] // Aquí irán los renglones de esta jerarquía
+          });
+        }
+
+        // 3. Datos del Renglón
+        const cantidadRC = Number(f.cantidad ?? 0);
+        const precioRC = f.suministro_nombre ? Number(f.precioRecurso ?? 0) : Number(f.precio ?? 0);
+        const importeRC = cantidadRC * precioRC;
+
+        etapaObj.seccionesMap.get(seccionKey).renglones.push({
+          codigo_rc: f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante),
+          descripcion_rc: f.suministro_nombre ?? f.RVariante ?? '',
+          c_rc: cantidadRC.toFixed(4),
+          u_rc: f.um ?? '',
+          p_rc: precioRC.toFixed(2),
+          i_rc: importeRC.toFixed(2),
+        });
+      });
+
+      gastototal += Number(objetodeobra.subtotal ?? 0);
+
+      // Convertimos los Maps a Arrays para docxtemplater
+      const etapasArray = Array.from(etapasMap.values()).map(etapa => ({
+        etapa: etapa.etapa,
+        secciones: Array.from(etapa.seccionesMap.values())
+      }));
+
+      return {
+        codigo_oo: objetodeobra.objetodeobra_id,
+        descripcion_oo: objetodeobra.objetodeobra,
+        cantidad: '',
+        um: '',
+        precio: '',
+        importe_oo: '$ ' + Number(objetodeobra.subtotal ?? 0).toFixed(2),
+        etapas: etapasArray
+      };
+    });
+
+    data.objetosdeobra = objetosdeObras;
+    data.gastototal = gastototal.toFixed(2);
+
+    /*
+
     // ─────────────────────────────────────────────
     // 3. Agrupar datos: Objetos -> Etapas -> Renglones
     // ─────────────────────────────────────────────
@@ -639,144 +717,19 @@ const exportarListado = async (destino) => {
       // Agrupar por Etapa
       const etapasMap = new Map();
 
-      /*
-      renglonesFiltrados.forEach(f => {
-        const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
-        
-        if (!etapasMap.has(etapaKey)) {
-          etapasMap.set(etapaKey, {
-            etapa: etapaKey,
-            renglones: []
-          });
-        }
-
-              // Dentro del forEach de renglonesFiltrados:
-
-      const cantidad = Number(f.cantidad ?? 0);
-      const precio = Number(f.precio ?? 0);
-      const importe = cantidad * precio;
-      
-      const precioRecurso = Number(f.precioRecurso ?? 0);
-      const importeRecurso = cantidad * precioRecurso;
-
-      const tieneSuministro = !!(f.IDRecurso || f.suministro_nombre);
-
-      const suministroData = tieneSuministro ? {
-        codigo_sm: f.IDRecurso ? String(f.IDRecurso) : '',
-        descripcion_sm: f.Recurso ?? f.suministro_nombre ?? '',
-        c_sm: cantidad.toFixed(2),
-        u_sm: f.um ?? '',
-        p_sm: precioRecurso.toFixed(2), // Sin el "$" aquí, el símbolo va en el Word
-        i_sm: importeRecurso.toFixed(2),
-      } : null;
-
-      etapasMap.get(etapaKey).renglones.push({
-        codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
-        seccion: f.SobreGrupo ?? '',
-        codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
-        capitulo: f.Grupo ?? '',
-        codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
-        subcapitulo: f.SubGrupo ?? '',
-        
-        codigo_rc: f.IDRVariante ? String(f.IDRVariante) : '',
-        descripcion_rc: f.RVariante ?? f.descripcion ?? '',
-        c_rc: cantidad.toFixed(2),
-        u_rc: f.um ?? '',
-        p_rc: precio.toFixed(2),
-        i_rc: importe.toFixed(2),
-        
-        suministro: suministroData // Si es null, Word ocultará la fila
-      });
-      });
-      */
-/*
-
-  "Grupo": "CIMIENTOS", 
-  "IDGrupo": "041", 
-  "IDRVariante": "041424", 
-  "IDRecurso": "0002204345", 
-  "IDSobreGrupo": "04", 
-  "IDSubEtapa": "1101", 
-  "IDSubGrupo": "0414", 
-  "RVariante": "CON CUALQUIER CALIDAD DE HORMIGON", 
-  "SobreGrupo": "HORMIGON FUNDIDO IN SITU", 
-  "SubEtapa": "CIMENTACIONES", 
-  "SubGrupo": "CORRIDOS VERTIDO MANUALMENTE", 
-  "cantidad": 10, 
-  "cm": 0, 
-  "descripcion": null, 
-  "desglozado": 0, 
-  "desglozado_padre_id": null, 
-  "id": 17, 
-  "importe": null,
-   "importeRecurso": null, 
-   "objetodeobra_id": 2, 
-   "obra_id": 21, 
-   "observaciones": "Recurso Descompuesto con 4 Suministros",
-    "orden": 1, 
-    "perfilsalarial_id": null, 
-    "precio": 206.51073319999998, 
-    "precioRecurso": 206.51073319999998, 
-    "suministro_nombre": "HORMIGON 250KG/CM2 100% GRAVIL.HECH.OBRA C/HORM.ESTAC.", 
-  "um": "m3"
-      {"Grupo": "CIMIENTOS", 
-        "IDGrupo": "041", 
-        "IDRVariante": "041424", 
-        "IDRecurso": "4421040101", 
-        "IDSobreGrupo": "04", 
-        "IDSubEtapa": "1101", 
-        "IDSubGrupo": "0414", 
-        "RVariante": "CON CUALQUIER CALIDAD DE HORMIGON", 
-        "SobreGrupo": "HORMIGON FUNDIDO IN SITU", 
-        "SubEtapa": "CIMENTACIONES", 
-        "SubGrupo": "CORRIDOS VERTIDO MANUALMENTE", 
-        "cantidad": 5.12, 
-        "cm": 1, 
-        "descripcion": "ARENA ARTIFICIAL GRADO A DE 800 KG/CM2 O MAS (CIUDAD DE LA HABANA)", 
-        "desglozado": 0, 
-        "desglozado_padre_id": null, 
-        "id": 21, 
-        "importe": null, 
-        "importeRecurso": null, 
-        "objetodeobra_id": 2, 
-        "obra_id": 21, 
-        "observaciones": null, 
-        "orden": 5, 
-        "perfilsalarial_id": null, 
-        "precio": 171.9, 
-        "precioRecurso": 664.1, 
-        "suministro_nombre": "ARENA ARTIFICIAL GRADO A DE 800 KG/CM2 O MAS (CIUDAD DE LA HABANA)", 
-        "um": "m3"}
-*/
             // En lugar de iterar todos, primero separamos los RC principales y sus suministros
-      // Consideramos RC principal a los que NO tienen desglozado_padre_id
-      //const renglonesPrincipales = renglonesFiltrados.filter(r => !r.desglozado_padre_id);
       const renglonesPrincipales = renglonesFiltrados.filter(r => r.IDRVariante);
       
       
       // Agrupamos los suministros por el ID de su padre
       
       const suministrosPorPadre = {};
-      const suministrosDelRC = {};
       renglonesFiltrados.filter(r => r.desglozado_padre_id).forEach(sm => {
         const padreId = String(sm.desglozado_padre_id);
         if (!suministrosPorPadre[padreId]) suministrosPorPadre[padreId] = [];
         suministrosPorPadre[padreId].push(sm);
       });
-
-      renglonesFiltrados.filter(r => r.IDRVariante).forEach(sm => {
-        const IDRVariante = String(sm.IDRVariante);
-        if (!suministrosDelRC[IDRVariante]) suministrosDelRC[IDRVariante] = [];
-        suministrosDelRC[IDRVariante].push(sm);
-      });
-
-      
      
-
-      console.log('misRenglones',misRenglones);
-
-    //  console.log('renglonesPrincipales',renglonesPrincipales);
-
       renglonesPrincipales.forEach(f => {
         const etapaKey = `${f.IDSubEtapa || 'S/E'} ${f.SubEtapa || 'Sin Etapa'}`;
         
@@ -791,30 +744,7 @@ const exportarListado = async (destino) => {
         const cantidadRC = Number(f.cantidad ?? 0);
         const precioRC = f.suministro_nombre ? Number(f.precioRecurso ?? 0) : Number(f.precio ?? 0);
         const importeRC = cantidadRC * precioRC;
-/*
-        // Buscamos los suministros de este RC
-        //const suministrosDeEsteRC = suministrosPorPadre[String(f.id)] || [];
-        const suministrosDeEsteRC = suministrosDelRC[String(f.IDRVariante)] || [];
 
-        // Preparamos el arreglo de suministros para docxtemplater
-        
-        const suministrosData = suministrosDeEsteRC.map(sm => {
-          const cantSum = Number(sm.cantidad ?? 0);
-          const precioSum = Number(sm.precioRecurso ?? 0);
-          const impSum = cantSum * precioSum;
-
-          return {
-            codigo_sm: sm.IDRecurso ? String(sm.IDRecurso) : '',
-            descripcion_sm: sm.suministro_nombre ?? sm.descripcion ?? '',
-            c_sm: cantSum.toFixed(4),
-            u_sm: sm.um ?? '',
-            p_sm: precioSum.toFixed(2),
-            i_sm: impSum.toFixed(2),
-          };
-        });
-        */
-
-        console.log('renglón', f)
         
           etapasMap.get(etapaKey).renglones.push({
             // Jerarquía
@@ -836,11 +766,7 @@ const exportarListado = async (destino) => {
             }
            
           });
-          /*
-           etapasMap.get(etapaKey).suministros.push({
-            suministrosData
-          });
-       */
+         
       });
 
       gastototal += Number(objetodeobra.subtotal ?? 0);
@@ -858,6 +784,7 @@ const exportarListado = async (destino) => {
 
     data.objetosdeobra = objetosdeObras;
     data.gastototal = gastototal.toFixed(2);
+    */
 
     // ─────────────────────────────────────────────
     // 4. Generar el documento
