@@ -54,7 +54,7 @@ export default function PrincipalScreen() {
   return (
     <View style={styles.container}>          
         
-        <View style={[styles.contenedorPrincipal, { position: 'relative', width: '100%', height: 300, paddingBottom: 20 }]}>
+        <View style={[styles.contenedorPrincipal, { position: 'relative', width: '100%', height: 250, paddingBottom: 20 }]}>
           {/* Texto de fondo */}
          
           
@@ -69,7 +69,7 @@ export default function PrincipalScreen() {
             </Pressable>
           </Link>
         </View>
-        <Text style={{color:'#ffffff', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>SOLO DE PRUEBA</Text>
+        <Text style={{color:'#fffb00', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>SOLO DE PRUEBA</Text>
       
 
       <View style={styles.resumenContainer2}>
@@ -298,8 +298,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   logo: {
-    width: 300,
-    height: 300,
+    width: 250,
+    height: 250,
   },
 
   gradienteContainer: {

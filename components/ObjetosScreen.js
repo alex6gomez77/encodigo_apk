@@ -111,7 +111,7 @@ export default function ObjetosScreen() {
         if (origen === 'preliminares') {
           router.replace({ pathname: '/Preliminares', params: { refrescar: 'true' } });
         } else if (origen === 'agregar-renglon') {
-          router.replace({ pathname: '/AgregarRenglonObra', params: { refrescar: 'true' } });
+          router.replace({ pathname: '/AgregarRenglonObra', params: { refrescar: 'true', id: params.renglonId, listadodecantidadesID: params.listadodecantidadesID, conMateriales: params.conMateriales } });
         } else if (origen === 'configuracion') {
           router.replace('/Configuracion');
         } else if (router.canGoBack()) {
