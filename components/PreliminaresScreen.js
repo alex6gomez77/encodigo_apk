@@ -1115,7 +1115,237 @@ export default function PreliminaresScreen() {
     }
   };
 
+
   const importarCantidadesObjeto = async (objetodeobra_id_param) => {  
+  setImportando(true);
+  setImportacionMensaje('');
+  setImportacionError('');
+
+  try {
+    const res = await DocumentPicker.getDocumentAsync({
+      type: [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/zip',
+        '*/*',
+      ],
+      copyToCacheDirectory: true,
+    });
+
+    if (res.canceled || !res.assets || res.assets.length === 0) {
+      setImportando(false);
+      setObjetoImportando(null);
+      return;
+    }
+
+    const uri = res.assets[0].uri;
+    let contenidoBase64;
+
+    try {
+      const uriLocal = `${FileSystem.cacheDirectory}temp_import.xlsx`;
+      await FileSystem.copyAsync({ from: uri, to: uriLocal });
+      contenidoBase64 = await FileSystem.readAsStringAsync(uriLocal, {
+        encoding: 'base64',
+      });
+    } catch (readError) {
+      console.error('Error detallado:', readError);
+      throw new Error('No se pudo leer el archivo Excel seleccionado.');
+    }
+
+    const zip = new PizZip(contenidoBase64, { base64: true });
+
+    // ─────────────────────────────────────────────────────────────
+    // ✅ 1) CARGAR TABLA DE STRINGS COMPARTIDOS (sharedStrings.xml)
+    //    Excel de Microsoft guarda los textos aquí y las celdas
+    //    solo contienen un índice (<c t="s"><v>15</v></c>).
+    // ─────────────────────────────────────────────────────────────
+    const sharedStringsXml = zip.file('xl/sharedStrings.xml')?.asText() || '';
+    const sharedStrings = [];
+    {
+      const siMatches = sharedStringsXml.match(/<si[\s\S]*?<\/si>/g) || [];
+      for (const si of siMatches) {
+        const tMatches = si.match(/<t[^>]*>[\s\S]*?<\/t>/g) || [];
+        let texto = '';
+        for (const t of tMatches) {
+          const m = t.match(/<t[^>]*>([\s\S]*?)<\/t>/);
+          if (m) texto += m[1];
+        }
+        sharedStrings.push(texto);
+      }
+    }
+
+    // Helper para decodificar entidades XML básicas
+    const decodeXml = (s) =>
+      String(s)
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, '&');
+
+    // ✅ Convierte "E2" -> 4 (índice 0-based de columna)
+    const colLetterToIndex = (ref) => {
+      const letters = (ref.match(/^[A-Z]+/) || [''])[0];
+      let n = 0;
+      for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+      return n - 1;
+    };
+
+    // ─────────────────────────────────────────────────────────────
+    // (Opcional) Leer workbook.xml por si en el futuro necesitas
+    // mapear nombres de hoja a archivos. No es necesario aquí.
+    // ─────────────────────────────────────────────────────────────
+
+    let objetodeobraIdFinal = objetodeobra_id_param;
+
+    const sheetXml = zip.file('xl/worksheets/sheet1.xml')?.asText() || '';
+    const filas = sheetXml.match(/<row[^>]*>[\s\S]*?<\/row>/g) || [];
+
+    const datosRenglones = [];
+    let enCabecera = false;
+    let montoTotalImportado = 0; // ✅ ACUMULADOR DE MONTO
+
+    for (const filaXml of filas) {
+      const celdas = filaXml.match(/<c[^>]*>[\s\S]*?<\/c>/g) || [];
+      const valoresFila = [];
+
+      for (const celdaXml of celdas) {
+        // ✅ Posicionar por referencia de columna (r="E2")
+        const refMatch = celdaXml.match(/r="([A-Z]+\d+)"/);
+        const colIdx = refMatch ? colLetterToIndex(refMatch[1]) : valoresFila.length;
+
+        let valor = '';
+
+        // ¿Es shared string? (t="s")
+        const esShared = /t="s"/.test(celdaXml);
+        const inlineMatch = celdaXml.match(/<is>[\s\S]*?<t[^>]*>([\s\S]*?)<\/t>[\s\S]*?<\/is>/);
+        const vMatch = celdaXml.match(/<v>([\s\S]*?)<\/v>/);
+
+        if (inlineMatch) {
+          valor = decodeXml(inlineMatch[1]);
+        } else if (esShared && vMatch) {
+          const idx = parseInt(vMatch[1], 10);
+          valor = decodeXml(sharedStrings[idx] ?? '');
+        } else if (vMatch) {
+          // numérico o booleano
+          valor = vMatch[1];
+        }
+
+        valoresFila[colIdx] = valor;
+      }
+
+      // Rellenar huecos de columnas omitidas por Excel
+      const TOTAL_COLS = 10;
+      for (let i = 0; i < TOTAL_COLS; i++) {
+        if (valoresFila[i] === undefined) valoresFila[i] = '';
+      }
+
+      const filaTexto = valoresFila.join(' | ');
+
+      if (filaTexto.includes('Descripción') || filaTexto.includes('Código')) {
+        enCabecera = true;
+        continue;
+      }
+
+      if (!enCabecera) continue;
+      if (valoresFila.every((v) => String(v).trim() === '')) continue;
+
+      const codigoRC = (valoresFila[2] || '').trim();      // C - Código
+      const IDRecurso = (valoresFila[3] || '').trim();     // D - Suministro
+      const descripcion = (valoresFila[4] || '').trim();   // E - Descripción
+      const cantidadRaw = (valoresFila[5] || '').trim();   // F - Cantidad
+      const umRaw = (valoresFila[6] || '').trim();         // G - Unidad Medida
+      const precioRaw = (valoresFila[7] || '').trim();     // H - Precio
+
+      if (!codigoRC && !descripcion) continue;
+
+      const cantidadNum = Number(cantidadRaw) || 0;
+      const precioNum = Number(precioRaw) || 0;
+
+      // ✅ SUMAMOS AL TOTAL
+      montoTotalImportado += cantidadNum * precioNum;
+
+      let codigoFinal = String(codigoRC);
+      // Normaliza código: si viene sin ceros a la izquierda y tiene 5 dígitos, lo dejamos
+      // con cero inicial (comportamiento original). Si quieres forzar 6 dígitos, usa:
+      //   codigoFinal = codigoFinal.padStart(6, '0');
+      if (codigoFinal.length === 5 && !codigoFinal.startsWith('0')) {
+        codigoFinal = '0' + codigoFinal;
+      }
+
+      datosRenglones.push({
+        IDRVariante: codigoFinal,
+        descripcion: descripcion,
+        cantidad: cantidadNum,
+        precio: precioNum,
+        precioRecurso: null,
+        IDRecurso: IDRecurso,
+        IDSubEtapa: (valoresFila[1] || '').trim(), // B - Etapa
+        um: umRaw,
+        cm: (valoresFila[8] || '').trim(),         // I - CM
+      });
+    }
+
+    if (datosRenglones.length === 0) {
+      throw new Error('No se encontraron renglones válidos en el archivo Excel.');
+    }
+    console.log('datosRenglones', datosRenglones);
+
+    const obraIdFinal = idObra;
+    const hoy = new Date();
+    const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(
+      hoy.getMonth() + 1
+    ).padStart(2, '0')}/${hoy.getFullYear()}`;
+
+    for (const renglon of datosRenglones) {
+      await agregarRCalObra(
+        db,
+        obraIdFinal,
+        renglon.IDSubEtapa,
+        objetodeobraIdFinal,
+        renglon.IDRVariante,
+        renglon.cantidad,
+        renglon.precio,
+        renglon.precio,
+        `Renglón Importado el ${fecha} ${
+          renglon.IDRecurso ? ', con el Suministro ' + renglon.descripcion : ''
+        }`,
+        renglon.IDRecurso,
+        renglon.um || 'u',
+        renglon.descripcion,
+        renglon.cm
+      );
+    }
+
+    if (obraIdFinal) {
+      setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
+      await actualizarPrecioObra(db, obraIdFinal);
+    }
+
+    // ✅ MOSTRAMOS LA VENTANA EMERGENTE CON EL RESUMEN
+    const mensajeResumen = `Se importaron correctamente ${
+      datosRenglones.length
+    } renglón(es) al Objeto de Obra seleccionado.\n\nMonto Total Importado: $${montoTotalImportado.toFixed(
+      2
+    )}`;
+
+    setImportacionMensaje(
+      `Se importaron ${datosRenglones.length} renglón(es) correctamente.`
+    );
+
+    Alert.alert('Importación Exitosa', mensajeResumen, [{ text: 'OK' }]);
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    setImportacionError(`No se pudo importar el listado. ${detalle}`);
+    Alert.alert('Error de Importación', detalle);
+  } finally {
+    setImportando(false);
+    setObjetoImportando(null);
+  }
+};
+
+
+
+  const importarCantidadesObjeto_old = async (objetodeobra_id_param) => {  
   setImportando(true);
   setImportacionMensaje('');
   setImportacionError('');
