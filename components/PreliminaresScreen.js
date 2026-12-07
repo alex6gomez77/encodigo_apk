@@ -1154,52 +1154,18 @@ export default function PreliminaresScreen() {
     const workbookXml = zip.file('xl/workbook.xml')?.asText() || '';
     const sheetMatches = workbookXml.match(/<sheet[^>]*name="([^"]*)"[^>]*>/g) || [];
     
-    const sheetNames = sheetMatches.map((m) => {
-      const match = m.match(/name="([^"]*)"/);
-      return match ? match[1] : '';
-    });
-    
-    /*
-    let nombreDesdeHoja = sheetNames[0] || '';
-    let nombreObjetoFinal = 'default';
+   
     let objetodeobraIdFinal = objetodeobra_id_param; 
-
-    if (nombreDesdeHoja.startsWith('LC-')) {
-      const nombreCandidato = nombreDesdeHoja.slice(3).trim();
-      const objetoExistente = objetosdeobras?.find(
-        (o) => String(o.objetodeobra).trim() === String(nombreCandidato)
-      );
-      
-      if (objetoExistente) {
-        nombreObjetoFinal = nombreCandidato;
-        objetodeobraIdFinal = objetoExistente.id;
-      } else {
-        nombreObjetoFinal = nombreCandidato;
-      }
-    } else {
-      nombreObjetoFinal = 'default';
-    }
-    */
-
-    let nombreObjetoFinal = objetodeobra_id_param;
-    let objetodeobraIdFinal = objetodeobra_id_param; 
-  /*
-    if (!objetodeobraIdFinal) {
-      throw new Error('No se pudo determinar el Objeto de Obra. Seleccione uno manualmente o revise el nombre de la hoja.');
-    }
-  */
+  
 
     const sheetXml = zip.file('xl/worksheets/sheet1.xml')?.asText() || '';
     const filas = sheetXml.match(/<row[^>]*>.*?<\/row>/gs) || [];
 
-    //console.log('sheetXml', sheetXml);
     const datosRenglones = [];
     let enCabecera = false;
     let montoTotalImportado = 0; // ✅ ACUMULADOR DE MONTO
 
     for (const filaXml of filas) {
-
-     // console.log('filaXml',filaXml);
       
       const celdas = filaXml.match(/<c[^>]*>([\s\S]*?)<\/c>/g) || [];
       const valoresFila = [];
@@ -1224,28 +1190,15 @@ export default function PreliminaresScreen() {
       
       
       if (!enCabecera) continue;
-      //console.log('Continua', enCabecera, valoresFila, filaTexto);
       if (valoresFila.length === 0 || valoresFila.every((v) => v.trim() === '')) continue;
-
      
-      //valoresFila:  ["No.", "Etapa", "Código", "Suministro", "Descripción", "Cantidad", "Unidad Medida", "Precio", "CM", "Importe Total"]
-      /*ax6*/
       const codigoRC = (valoresFila[2] || '').trim();
       const IDRecurso = (valoresFila[3] || '').trim();
       const descripcion = (valoresFila[4] || '').trim();
       const cantidadRaw = (valoresFila[5] || '').trim();
       const umRaw = (valoresFila[6] || '').trim();
       const precioRaw = (valoresFila[7] || '').trim();
-      
-      /*
-      const codigoRC = (valoresFila[1] || '').trim();
-      const descripcion = (valoresFila[3] || '').trim();
-      const cantidadRaw = (valoresFila[4] || '').trim();
-      const umRaw = (valoresFila[5] || '').trim();
-      const precioRaw = (valoresFila[6] || '').trim();
-      */
-
-      
+          
 
       if (!codigoRC && !descripcion) continue;
 
