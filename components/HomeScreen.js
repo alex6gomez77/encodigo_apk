@@ -139,7 +139,7 @@ export default function HomeScreen() {
         <Link href="/Principal" asChild>
           <Pressable>
             <Text style={styles.texto}>ACCEDER</Text>   
-           <Text style={{color:'#ffffff', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>SOLO DE PRUEBA</Text>     
+           <Text style={{color:'#fffb00', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>SOLO DE PRUEBA</Text>     
           </Pressable>
         </Link>
 

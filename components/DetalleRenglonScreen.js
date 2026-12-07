@@ -284,7 +284,7 @@ export default function DetalleRenglonScreen() {
                        <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#192f6a', marginBottom: 6 }}>Componentes del suministro:</Text>
                        {componentesSuministro.map((c, i) => (
                          <View key={i} style={{ paddingVertical: 4, borderBottomWidth: i < componentesSuministro.length - 1 ? 1 : 0, borderBottomColor: '#e0e0e0' }}>
-                           <Text style={{ fontSize: 12, fontWeight: '600', color: '#192f6a' }}>{c.Recurso}</Text>
+                           <Text style={{ fontSize: 12, fontWeight: '600', color: '#353535' }}>{c.Recurso}</Text>
                            <Text style={{ fontSize: 11, color: '#555' }}>
                              {c.IDRecurso} · Norma: {Number(c.Norma ?? 0).toFixed(4)} x {c.umedicion || c.UM || '—'}
                              {c.Precio ? ` · $${Number(c.Precio).toFixed(2)}` : ''}

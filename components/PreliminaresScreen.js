@@ -605,11 +605,7 @@ export default function PreliminaresScreen() {
           LEFT JOIN unidadesmedidas um ON um.um = rc.UM 
           WHERE c.IDRecursoNorma = ?
           `, [IDDesglozar]
-        );
-
-       
-        //return
-     
+        );      
     } else { //desglozar el IDRVariante   
       IDDesglozar = String(renglon.IDRVariante);
       recursos = await db.getAllAsync(
@@ -633,12 +629,11 @@ export default function PreliminaresScreen() {
           );
           return;
         };
-        
-        const obra_id = renglon.obra_id;
-        const objetodeobra_id = renglon.objetodeobra_id;
+
+
+
         let precio = 0;
         const materiales = [];
-
         recursos.forEach(rec => {  
           
           if(rec.Tipo == "1" || rec.Tipo == "S" || rec.Tipo == "J"){ 
@@ -649,6 +644,26 @@ export default function PreliminaresScreen() {
             precio = precio + (rec.Precio * rec.Norma);
           }              
         });  
+
+
+
+         if (materiales.length == 0){
+           Alert.alert(
+            'Descomposición Incompleta',
+            'No es posible descomponer un Recurso Simple',
+            [{ text: 'OK' }]
+          );
+          return;
+        };
+
+
+
+        
+        const obra_id = renglon.obra_id;
+        const objetodeobra_id = renglon.objetodeobra_id;
+        
+
+       
         
 
         // Para el renglón actual ponerle sin materiales
@@ -1137,13 +1152,13 @@ export default function PreliminaresScreen() {
 
     const zip = new PizZip(contenidoBase64, { base64: true });
     const workbookXml = zip.file('xl/workbook.xml')?.asText() || '';
-    /*const sheetMatches = workbookXml.match(/<sheet[^>]*name="([^"]*)"[^>]*>/g) || [];
+    const sheetMatches = workbookXml.match(/<sheet[^>]*name="([^"]*)"[^>]*>/g) || [];
     
     const sheetNames = sheetMatches.map((m) => {
       const match = m.match(/name="([^"]*)"/);
       return match ? match[1] : '';
     });
-    */
+    
     /*
     let nombreDesdeHoja = sheetNames[0] || '';
     let nombreObjetoFinal = 'default';
@@ -1177,11 +1192,14 @@ export default function PreliminaresScreen() {
     const sheetXml = zip.file('xl/worksheets/sheet1.xml')?.asText() || '';
     const filas = sheetXml.match(/<row[^>]*>.*?<\/row>/gs) || [];
 
+    //console.log('sheetXml', sheetXml);
     const datosRenglones = [];
     let enCabecera = false;
     let montoTotalImportado = 0; // ✅ ACUMULADOR DE MONTO
 
     for (const filaXml of filas) {
+
+     // console.log('filaXml',filaXml);
       
       const celdas = filaXml.match(/<c[^>]*>([\s\S]*?)<\/c>/g) || [];
       const valoresFila = [];
@@ -1197,14 +1215,19 @@ export default function PreliminaresScreen() {
         }
         valoresFila.push(valor);
       }
+      
       const filaTexto = valoresFila.join(' | ');
       if (filaTexto.includes('Descripción') || filaTexto.includes('Código')) {
         enCabecera = true;
         continue;
       }
-
+      
+      
       if (!enCabecera) continue;
+      //console.log('Continua', enCabecera, valoresFila, filaTexto);
       if (valoresFila.length === 0 || valoresFila.every((v) => v.trim() === '')) continue;
+
+     
       //valoresFila:  ["No.", "Etapa", "Código", "Suministro", "Descripción", "Cantidad", "Unidad Medida", "Precio", "CM", "Importe Total"]
       /*ax6*/
       const codigoRC = (valoresFila[2] || '').trim();
@@ -1221,6 +1244,8 @@ export default function PreliminaresScreen() {
       const umRaw = (valoresFila[5] || '').trim();
       const precioRaw = (valoresFila[6] || '').trim();
       */
+
+      
 
       if (!codigoRC && !descripcion) continue;
 
@@ -1251,6 +1276,7 @@ export default function PreliminaresScreen() {
     if (datosRenglones.length === 0) {
       throw new Error('No se encontraron renglones válidos en el archivo Excel.');
     }
+    console.log('datosRenglones', datosRenglones);
 
     const obraIdFinal = idObra;
     const hoy = new Date();
@@ -1264,7 +1290,7 @@ export default function PreliminaresScreen() {
         renglon.IDRVariante,
         renglon.cantidad,
         renglon.precio,
-        renglon.precioRecurso,
+        renglon.precio,
         `Renglón Importado el ${fecha} ${renglon.IDRecurso ? ', con el Suministro ' + renglon.descripcion : ''}`,
         renglon.IDRecurso,
         renglon.um || 'u',
@@ -1546,8 +1572,13 @@ export default function PreliminaresScreen() {
                         </Text> {item.RVariante || 'Renglón sin descripción'}
                       </Text>
                       {!!item.suministro_nombre && (
-                        <Text style={[styles.suministroAsignado, { marginTop: 0, fontSize: 11 }]} numberOfLines={1} ellipsizeMode="tail">
-                          {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
+                        <Text style={{flexDirection: 'row'}} numberOfLines={1} ellipsizeMode="tail">
+                        <Text style={{marginTop: 0, fontSize: 14, fontWeight: 'bold'}} >
+                          {`${item.IDRecurso}`}
+                        </Text>
+                         <Text style={[styles.suministroAsignado]} >
+                          {` ${item.suministro_nombre} `}
+                        </Text>
                         </Text>
                       )}
                       <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 0 }}>
@@ -1595,8 +1626,13 @@ export default function PreliminaresScreen() {
                         </Text>
                       )}
                       {!!item.suministro_nombre && (
-                        <Text style={styles.suministroAsignado}>
-                          {`>>Suministro: ${item.IDRecurso} | ${item.suministro_nombre} `}
+                        <Text style={{flexDirection: 'row'}}>
+                        <Text style={{marginTop: 0, fontSize: 14, fontWeight: 'bold'}} >
+                          {`${item.IDRecurso}`}
+                        </Text>
+                         <Text style={[styles.suministroAsignado, ]} >
+                          {` ${item.suministro_nombre} `}
+                        </Text>
                         </Text>
                       )}
                       <View style={{ flex: 1, flexDirection: 'row',   justifyContent: 'space-between'}}>
@@ -2697,7 +2733,7 @@ const styles = StyleSheet.create({
   },
   
   suministroAsignado: {    
-    marginTop: 3,
+    marginTop: 0,
   },
   exportModalOverlay: {
     flex: 1,

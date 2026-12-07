@@ -518,8 +518,11 @@ const datosCargadosRef = useRef(false);
                 </Pressable>
                 </View>
               <View style={styles.supplyRow}>
-                <Text style={[styles.supplyDetails, styles.supplyDetailsFlex]}>
-                  {`${selectedSuministro.Recurso} | Código: ${selectedSuministro.IDRecurso} | ${selectedSuministro.tiporecurso || 'Suministro'}  `}
+                <Text style={[styles.supplyDetailsFlex]}>
+                  {`${selectedSuministro.Recurso}`}
+                </Text>
+                <Text style={[styles.supplyDetailsFlex, {fontWeight: 'bold'}]}>
+                  {`${selectedSuministro.IDRecurso} | ${selectedSuministro.tiporecurso || 'Suministro'}  `}
                 </Text>
                 <Text style={[styles.supplyDetails, {color: 'black', fontSize: 14}]}>
                  Precio: ${precioSuministro.toFixed(2)} 
