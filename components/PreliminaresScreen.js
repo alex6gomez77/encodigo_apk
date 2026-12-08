@@ -4,15 +4,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import {
   View,
   StyleSheet,
-  Alert,
   ScrollView,
   TouchableOpacity,
-  Modal,
   Platform,
   Image,
   Pressable,
   FlatList,
 } from 'react-native';
+import { Alert } from '../utils/notifications';
+import Modal from './NotificationModal';
 import { Swipeable, RectButton } from 'react-native-gesture-handler';
 import DraggableFlatList from 'react-native-draggable-flatlist';
 import { Picker as NativePicker } from '@react-native-picker/picker';
@@ -1780,7 +1780,7 @@ export default function PreliminaresScreen() {
                         </View>
                       </View>
                       {item.conMateriales ? (
-                      <View style={{position: 'absolute', top: '3', right:'3', borderRadius: 30, padding: 1, backgroundColor: '#2173468f' }}>
+                      <View style={{position: 'absolute', top: '3', right:'4', borderRadius: 30, padding: 1, backgroundColor: '#2173468f' }}>
                         <Text style={{fontWeight: 'bold', color: '#fff'}}>cM</Text>
                       </View>
                       )

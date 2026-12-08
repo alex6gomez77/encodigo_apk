@@ -2,8 +2,10 @@ import { useState, useRef, useEffect,  useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   View, ScrollView, StyleSheet,
-  Modal, Alert, TouchableOpacity, Pressable
+  TouchableOpacity, Pressable
 } from 'react-native';
+import { Alert } from '../utils/notifications';
+import Modal from './NotificationModal';
 import { Swipeable, RectButton } from 'react-native-gesture-handler';
 import { AppText as Text, AppTextInput as TextInput, AppButton as Button } from './AppText';
 
@@ -86,6 +88,7 @@ export default function ObrasScreen() {
       setHayMas(primeros.length < total);
       setCadenafiltro(elFiltro?.filtro ?? '');
       setFiltroVisible(Boolean(elFiltro?.valor));
+      setFiltro(typeof elFiltro?.valor === 'string' ? elFiltro.valor : '');
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -316,7 +319,8 @@ export default function ObrasScreen() {
   };
 
   const aplicarFiltroObras = () => {
-    setFiltroObraAplicado(filtroObra.trim());
+    const filtroAplicado = filtroObra.trim();
+    setFiltroObraAplicado(filtroAplicado);
     setModalFiltroVisible(false);
   };
 
@@ -841,7 +845,6 @@ const exportarListado = async (destino) => {
   async function handleSaveObra(obra) {
     //esto creo que ya no va
     //probando
-    Alert.alert('Debug', 'handleSaveObra ejecutado');
     if (!obra || !obra.id) {
       Alert.alert('Error', 'Obra no válida');
       return;

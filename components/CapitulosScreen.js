@@ -1,15 +1,11 @@
-import { useState, useRef, useEffect,  useCallback } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   StyleSheet,
-  Alert,
-  ScrollView,
-  TouchableOpacity,
   FlatList,
-  Modal,
   Pressable
 } from 'react-native';
+import { Alert } from '../utils/notifications';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 
 import { commonStyles } from '../styles/commonStyles.js';
@@ -17,7 +13,8 @@ import ScreenHeader from './ScreenHeader';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { obtenerCapitulosFiltrados, contarCapitulosFiltrados, eliminarFiltro, actualizarFiltro } from '../db/database.js';
+import { obtenerCapitulosFiltrados, contarCapitulosFiltrados, actualizarFiltro } from '../db/database.js';
+import { usePersistentListSearch } from '../utils/usePersistentListSearch';
 
 
 
@@ -31,22 +28,20 @@ export default function CapitulosScreen() {
   const [offset, setOffset] = useState(0);
   const [hayMas, setHayMas] = useState(true);
   const [todos, setTodos] = useState(0);
-  const [filtro, setFiltro] = useState('');
-  const [cadenafiltro, setCadenafiltro] = useState([]);
-  const [modalVisible, setModalVisible] = useState(false);
-  const [filtroVisible, setFiltroVisible] = useState(false);
-  const filtroRef = useRef(null);
   const cargandoRef = useRef(false);
+  const consultaRef = useRef(0);
+  const { busqueda, cambiarBusqueda, busquedaCargada } = usePersistentListSearch(
+    db,
+    TABLA_ID,
+    'CP_SEARCH',
+    'capítulos'
+  );
 
   const cargarInicial = useCallback(async (estaActiva = () => true) => {
     try {
-      const [primeros, total, elFiltro] = await Promise.all([
-        obtenerCapitulosFiltrados(db, TABLA_ID, LIMITE, 0),
-        contarCapitulosFiltrados(db, TABLA_ID),
-        db.getFirstAsync(
-          'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
-          TABLA_ID
-        ),
+      const [primeros, total] = await Promise.all([
+        obtenerCapitulosFiltrados(db, TABLA_ID, LIMITE, 0, busqueda),
+        contarCapitulosFiltrados(db, TABLA_ID, busqueda),
       ]);
       if (!estaActiva()) return;
 
@@ -54,71 +49,47 @@ export default function CapitulosScreen() {
       setCapitulos(primeros);
       setOffset(primeros.length);
       setHayMas(primeros.length < total);
-      setCadenafiltro(elFiltro?.filtro ?? '');
-      setFiltroVisible(Boolean(elFiltro?.valor));
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : JSON.stringify(error);
         Alert.alert('Error', `No se pudieron cargar los capítulos. ${detalle || String(error)}`);
       }
     }
-  }, [db]);
+  }, [db, busqueda]);
 
-  useFocusEffect(
-    useCallback(() => {
-      let estaActiva = true;
-      cargarInicial(() => estaActiva);
-      return () => {
-        estaActiva = false;
-      };
-    }, [cargarInicial])
-  );
+  useEffect(() => {
+    if (!busquedaCargada) return undefined;
+    let estaActiva = true;
+    const consultaId = ++consultaRef.current;
+    cargandoRef.current = false;
+    setOffset(0);
+    setHayMas(false);
+    cargarInicial(() => estaActiva && consultaId === consultaRef.current);
+    return () => {
+      estaActiva = false;
+      if (consultaId === consultaRef.current) consultaRef.current += 1;
+    };
+  }, [busquedaCargada, cargarInicial]);
 
   const cargarMas = async () => {
-    if (cargandoRef.current || !hayMas) return;
+    if (cargandoRef.current || !hayMas || !busquedaCargada) return;
+    const consultaId = consultaRef.current;
     cargandoRef.current = true;
     try {
-      const nuevos = await obtenerCapitulosFiltrados(db, TABLA_ID, LIMITE, offset);
+      const nuevos = await obtenerCapitulosFiltrados(db, TABLA_ID, LIMITE, offset, busqueda);
+      if (consultaId !== consultaRef.current) return;
       setCapitulos(prev => [...prev, ...nuevos]);
       setOffset(prev => prev + nuevos.length);
       setHayMas(offset + nuevos.length < todos);
     } catch (error) {
-      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
-      Alert.alert('Error', `No se pudieron cargar más capítulos. ${detalle || String(error)}`);
+      if (consultaId === consultaRef.current) {
+        const detalle = error instanceof Error ? error.message : JSON.stringify(error);
+        Alert.alert('Error', `No se pudieron cargar más capítulos. ${detalle || String(error)}`);
+      }
     } finally {
-      cargandoRef.current = false;
+      if (consultaId === consultaRef.current) cargandoRef.current = false;
     }
   };
-
-  const eliminarelFiltro = async () => {
-    try {
-      await eliminarFiltro(db, TABLA_ID);
-      await cargarInicial();
-    } catch (error) {
-      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
-      Alert.alert('Error', `No se pudo eliminar el filtro. ${detalle || String(error)}`);
-    }
-  }
-
-  const handleFiltrar = async () => {
-    try {
-      await actualizarFiltro(db, TABLA_ID, "*", filtro);
-      setModalVisible(false);
-      await cargarInicial();
-    } catch (error) {
-      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
-      Alert.alert('Error', `No se pudo aplicar el filtro. ${detalle || String(error)}`);
-    }
-  }
-
-  function limpiarCampos() {
-    setFiltro('');
-  }
-
-  function abrirModalFiltrado() {
-    limpiarCampos();
-    setModalVisible(true);
-  }
 
   const filtrarEIrASubCapitulo = async (item) => {
     try {
@@ -131,29 +102,32 @@ export default function CapitulosScreen() {
   };
 
 
-  function handleCancelar() {
-    limpiarCampos();
-    setModalVisible(false);
-  }
-
-
-  useEffect(() => {
-    if (modalVisible && filtroRef.current) {
-      filtroRef.current.focus();
-    }
-  }, [modalVisible]);
-
   return (
     <View style={styles.contentContainer}>
       <ScreenHeader title="CAPÍTULOS" count={todos} onBack={() => router.back()} />
-      {filtroVisible ?
-      <Text style={commonStyles.headerFiltro}>
-        Filtrados por { cadenafiltro }         
-      </Text>
-      : 
-      <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Capítulos'
-      </Text>
-      }
+      <View style={styles.searchContainer}>
+        <FontAwesome5 name="search" size={16} color="#667085" />
+        <TextInput
+          accessibilityLabel="Buscar capítulos"
+          placeholder="Buscar capítulos..."
+          value={busqueda}
+          onChangeText={cambiarBusqueda}
+          style={styles.searchInput}
+          autoCapitalize="none"
+          returnKeyType="search"
+          editable={busquedaCargada}
+        />
+        {!!busqueda && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Limpiar búsqueda"
+            onPress={() => cambiarBusqueda('')}
+            hitSlop={8}
+          >
+            <FontAwesome5 name="times-circle" size={17} color="#667085" />
+          </Pressable>
+        )}
+      </View>
     <FlatList
       style={{ paddingHorizontal: 5}}
       data={capitulos}
@@ -179,56 +153,6 @@ export default function CapitulosScreen() {
       removeClippedSubviews
     />
 
-     <Pressable
-        style={[commonStyles.buttonFlotante, {justifyContent: 'center'}]}
-        onPress={() => abrirModalFiltrado()}
-      >
-        <FontAwesome5 name="filter" size={15} color="white" />
-      </Pressable>
-
-      {filtroVisible ?  
-      <Pressable
-        style={commonStyles.buttonFlotanteEliminarFiltro}
-        onPress={() => eliminarelFiltro()}
-      >
-        <FontAwesome5 name="trash" size={12} color="red" />
-      </Pressable>
-      : null}
-
-      <Modal
-        visible={modalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={handleCancelar}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContainer}>
-            <Text style={styles.modalTitle}>
-              Filtrado
-            </Text>
-
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom: 16}}>
-              <Text style={styles.label}>Filtro</Text>
-              <TextInput
-                ref={filtroRef}
-                style={commonStyles.input}
-                placeholder="Filtro..."
-                value={filtro}
-                onChangeText={setFiltro}
-              />  
-             
-            </ScrollView>
-             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }}>
-                <TouchableOpacity style={commonStyles.buttonAgregar} onPress={handleFiltrar} >
-                  <Text style={commonStyles.buttonTextAgregar}>Filtrar</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={commonStyles.buttonCancelar} onPress={handleCancelar} >
-                  <Text style={commonStyles.buttonTextAgregar}>Cancelar</Text>
-                </TouchableOpacity>
-              </View>
-          </View>
-        </View>
-      </Modal>            
     </View>    
   );
 }
@@ -245,6 +169,24 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'white',
     marginTop: 10
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 12,
+    marginVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 8,
+    backgroundColor: '#fff',
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: 44,
+    color: '#222',
+    fontFamily: 'FiraSans_400Regular',
   },
   logo: {
     width: 50,

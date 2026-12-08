@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { View, TouchableOpacity, ScrollView } from 'react-native';
+import { Alert } from '../utils/notifications';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import { useLicencia } from '../contexts/LicenciaContext';
 import { commonStyles } from '../styles/commonStyles';
