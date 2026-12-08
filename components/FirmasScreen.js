@@ -1,11 +1,9 @@
-import React, { useState, useEffect, useContext, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
-  Button,
   ScrollView,
   TouchableOpacity,
-  Platform,
   Pressable
 } from 'react-native';
 import { Alert } from '../utils/notifications';
@@ -15,20 +13,18 @@ import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import { commonStyles } from '../styles/commonStyles.js';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
-import LicenciaContext from '../contexts/LicenciaContext';
 import ScreenHeader from './ScreenHeader';
 
 export default function FirmasScreen() {
   return (
-    <View style={styles.container}>     
-        <Main />    
+    <View style={styles.container}>
+      <Main />
     </View>
   );
 }
 
 function Main() {
   const db = useSQLiteContext();
-  const { licenciaActiva } = useContext(LicenciaContext);
 
   const [firmas, setFirmas] = useState([]);
   const [resumen, setResumen] = useState({
@@ -39,7 +35,9 @@ function Main() {
   async function loadDatos() {
     try {
       // Cargar firmas
-      const listaFirmas = await db.getAllAsync('SELECT * FROM firmas');
+      const listaFirmas = await db.getAllAsync(
+        'SELECT * FROM firmas ORDER BY nombre COLLATE NOCASE'
+      );
       setFirmas(listaFirmas);
       
       // Resumen: conteo firmas
@@ -50,7 +48,8 @@ function Main() {
       });
 
     } catch (e) {
-      Alert.alert('Error', 'No se pudieron cargar los datos.');
+      const detalle = e instanceof Error ? e.message : String(e);
+      Alert.alert('Error', `No se pudieron cargar las firmas. ${detalle}`);
     }
   }
 
@@ -66,22 +65,25 @@ function Main() {
     correo
   ) {
     if (!nombre.trim()) {
-      Alert.alert('Validación', 'Por favor ingresa el nombre del firmante.');
-      return;
+      Alert.alert('Validación', 'Ingresa el nombre del firmante.');
+      return false;
     }
     try {
       await db.runAsync(
         `INSERT INTO firmas 
           (nombre, cargo, telefono, correo)
          VALUES (?, ?, ?, ?)`,
-        nombre,
-        cargo,
-        telefono,
-        correo        
+        nombre.trim(),
+        cargo.trim(),
+        telefono.trim(),
+        correo.trim()
       );
       await loadDatos();
+      return true;
     } catch (e) {
-      Alert.alert('Error', 'No se pudo agregar la firma.');
+      const detalle = e instanceof Error ? e.message : String(e);
+      Alert.alert('Error', `No se pudo agregar el firmante. ${detalle}`);
+      return false;
     }
   }
 
@@ -99,7 +101,8 @@ function Main() {
               await db.runAsync('DELETE FROM firmas WHERE id = ?', id);
               await loadDatos();
             } catch (e) {
-              Alert.alert('Error', 'No se pudo eliminar la firma.');
+              const detalle = e instanceof Error ? e.message : String(e);
+              Alert.alert('Error', `No se pudo eliminar el firmante. ${detalle}`);
             }
           },
         },
@@ -115,8 +118,8 @@ function Main() {
     correo
   ) {
     if (!nombre.trim()) {
-      Alert.alert('Validación', 'Por favor ingresa el nombre del firmante.');
-      return;
+      Alert.alert('Validación', 'Ingresa el nombre del firmante.');
+      return false;
     }
     try {
       await db.runAsync(
@@ -126,15 +129,18 @@ function Main() {
            telefono = ?,
            correo = ?
          WHERE id = ?`,
-        nombre,
-        cargo,
-        telefono,
-        correo,
+        nombre.trim(),
+        cargo.trim(),
+        telefono.trim(),
+        correo.trim(),
         editarId
       );
       await loadDatos();
+      return true;
     } catch (e) {
-      Alert.alert('Error', 'No se pudo actualizar la firma.');
+      const detalle = e instanceof Error ? e.message : String(e);
+      Alert.alert('Error', `No se pudo actualizar el firmante. ${detalle}`);
+      return false;
     }
   }
 
@@ -148,16 +154,6 @@ function Main() {
         resumen={resumen}
       />
     </>
-  );
-}
-
-function Header({ resumen }) {
-  return (
-    <View style={styles.headerContainer}>
-      <Text style={styles.headerText}>
-        Total Firmas: {resumen.totalFirmas} {'\n'}
-      </Text>
-    </View>
   );
 }
 
@@ -202,22 +198,22 @@ function Content({ firmas, onAgregar, onEliminar, onGuardarEdicion, resumen }) {
   }
 
   async function handleGuardar() {
-    if (editarId) {
-      await onGuardarEdicion(
+    const guardado = editarId
+      ? await onGuardarEdicion(
         editarId,
         nombre,
         cargo,
         telefono,
         correo
-      );
-    } else {
-      await onAgregar(
+      )
+      : await onAgregar(
         nombre,
         cargo,
         telefono,
         correo
       );
-    }
+    if (!guardado) return;
+
     limpiarCampos();
     setModalVisible(false);
   }
@@ -232,30 +228,69 @@ function Content({ firmas, onAgregar, onEliminar, onGuardarEdicion, resumen }) {
       <ScreenHeader
         title="FIRMAS"
         count={resumen.totalFirmas}
-        backHref="/Principal"
+        backHref="/Configuracion"
       />
 
-
-      <ScrollView style={{ paddingHorizontal: 5}}>
-        {firmas.map((item) => (
-          <View style={[commonStyles.detallesItemContainer, {paddingVertical: 5}]} key={item.id}>
-            <Text style={{ fontWeight: 'bold', fontSize: 16 }}>{item.nombre}</Text>
-            <Text>Cargo: {item.cargo}</Text>
-            <Text>Teléfono: {item.telefono}</Text>
-            <Text>Correo: {item.correo}</Text>
-
-             <View style={commonStyles.editarItemListadoClientes}>
-                <Pressable onPress={() => iniciarEdicion(item)}>
-                  <FontAwesome5 name="edit" size={16} color="#4b86b4" />
+      <ScrollView contentContainerStyle={styles.listContent}>
+        {firmas.length === 0 ? (
+          <View style={styles.emptyState}>
+            <FontAwesome5 name="signature" size={32} color="#9aa8bd" />
+            <Text style={styles.emptyTitle}>Aún no hay firmantes</Text>
+            <Text style={styles.emptyDescription}>
+              Agrega las personas responsables de firmar tus documentos.
+            </Text>
+          </View>
+        ) : (
+          firmas.map((item) => (
+            <View style={styles.signatureCard} key={item.id}>
+              <View style={styles.signatureHeader}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>
+                    {item.nombre?.trim()?.charAt(0)?.toUpperCase() ?? '?'}
+                  </Text>
+                </View>
+                <View style={styles.signatureIdentity}>
+                  <Text style={styles.signatureName}>{item.nombre}</Text>
+                  <Text style={styles.signatureRole}>
+                    {item.cargo || 'Sin cargo especificado'}
+                  </Text>
+                </View>
+              </View>
+              {item.telefono ? (
+                <View style={styles.contactRow}>
+                  <FontAwesome5 name="phone-alt" size={13} color="#718096" />
+                  <Text style={styles.contactText}>{item.telefono}</Text>
+                </View>
+              ) : null}
+              {item.correo ? (
+                <View style={styles.contactRow}>
+                  <FontAwesome5 name="envelope" size={13} color="#718096" />
+                  <Text style={styles.contactText}>{item.correo}</Text>
+                </View>
+              ) : null}
+              <View style={styles.actions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Editar a ${item.nombre}`}
+                  style={styles.actionButton}
+                  onPress={() => iniciarEdicion(item)}
+                >
+                  <FontAwesome5 name="edit" size={14} color="#192f6a" />
+                  <Text style={styles.editActionText}>Editar</Text>
                 </Pressable>
-              </View>  
-              <View style={commonStyles.eliminarItemListadoClientes}>
-                <Pressable onPress={() => onEliminar(item.id)}>
-                  <FontAwesome5 name="trash" size={16} color="red" />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Eliminar a ${item.nombre}`}
+                  style={styles.actionButton}
+                  onPress={() => onEliminar(item.id)}
+                >
+                  <FontAwesome5 name="trash" size={14} color="#c0392b" />
+                  <Text style={styles.deleteActionText}>Eliminar</Text>
                 </Pressable>
               </View>
-          </View>
-        ))}
+            </View>
+          ))
+        )}
       </ScrollView>
 
        <Pressable
@@ -300,6 +335,7 @@ function Content({ firmas, onAgregar, onEliminar, onGuardarEdicion, resumen }) {
                 placeholder="Teléfono"
                 value={telefono}
                 onChangeText={setTelefono}
+                keyboardType="phone-pad"
               />
               <Text style={styles.label}>Correo</Text>
                <TextInput
@@ -307,6 +343,8 @@ function Content({ firmas, onAgregar, onEliminar, onGuardarEdicion, resumen }) {
                 placeholder="Correo"
                 value={correo}
                 onChangeText={setCorreo}
+                keyboardType="email-address"
+                autoCapitalize="none"
               />
               
 
@@ -327,48 +365,119 @@ function Content({ firmas, onAgregar, onEliminar, onGuardarEdicion, resumen }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1,  backgroundColor: '#fff' },
-  headerContainer: {
-    padding: 16,
-    backgroundColor: '#4b86b4',
-    marginBottom: 16,
-    borderRadius: 10,
-  },
-  headerText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
+  container: { flex: 1, backgroundColor: '#f3f6fb' },
   contentContainer: {
     flex: 1,
-    backgroundColor: 'white',
-    marginBottom: 16,
+    backgroundColor: '#f3f6fb',
   },
-  itemContainer: {
-    padding: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e0e0e0',
+  listContent: {
+    flexGrow: 1,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 100,
+  },
+  emptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 30,
+    paddingVertical: 50,
+  },
+  emptyTitle: {
+    color: '#192f6a',
+    fontSize: 17,
+    fontWeight: '700',
+    marginTop: 16,
+  },
+  emptyDescription: {
+    color: '#718096',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  signatureCard: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e5eaf2',
+    borderRadius: 14,
+    padding: 16,
     marginBottom: 12,
+    shadowColor: '#192f6a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
   },
-  botonesCabecera: {
-    flexDirection: 'row',
-    marginTop: 8,
-    justifyContent: 'space-between',
-    width: '100%',
-  },
-  botonesContainer: {
-    flexDirection: 'row',
-    marginTop: 8,
-    justifyContent: 'flex-end',
-    width: '100%',
-  },
-  button: {
+  signatureHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#4b86b4',
-    borderRadius: 5,
-    padding: 5,
+    marginBottom: 12,
+  },
+  avatar: {
+    width: 42,
+    height: 42,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#edf2fc',
+    borderRadius: 21,
+    marginRight: 12,
+  },
+  avatarText: {
+    color: '#192f6a',
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  signatureIdentity: {
+    flex: 1,
+  },
+  signatureName: {
+    color: '#192f6a',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  signatureRole: {
+    color: '#718096',
+    fontSize: 13,
+    marginTop: 3,
+  },
+  contactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  contactText: {
+    flex: 1,
+    color: '#4a5568',
+    fontSize: 13,
+    marginLeft: 9,
+  },
+  actions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    borderTopWidth: 1,
+    borderTopColor: '#edf0f5',
+    marginTop: 14,
+    paddingTop: 10,
+  },
+  actionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    marginLeft: 8,
+  },
+  editActionText: {
+    color: '#192f6a',
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  deleteActionText: {
+    color: '#c0392b',
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 6,
   },
   input: {
     borderWidth: 1,
@@ -383,15 +492,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   modalOverlay: {
-    flex:1,
-    backgroundColor: 'rgba(0,0,0,0.5)', // Semi transparente para modal
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 20,
   },
   modalContainer: {
     backgroundColor: 'white',
-    borderRadius: 8,
+    borderRadius: 14,
     width: '100%',
     maxHeight: '85%',
     padding: 16,
@@ -402,27 +511,4 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     textAlign: 'center',
   },
-  pickerContainer: {
-    marginBottom: 8,
-  },
-  pickerLabel: {
-    paddingLeft: 4,
-    color: 'gray'
-
-  },
-  pickerIOS: {
-    height: 150,
-  },
-  pickerAndroid: {
-    height: 50,
-    width: '100%',
-  },
-  pickerContainer: {
-    borderWidth: 1,
-    borderColor: '#999',
-    borderRadius: 6,
-    marginBottom: 8,
-    // ajusta padding si es necesario para que se vea bien
-    overflow: 'hidden', // importante para que el borde redondeado funcione
-  }
 });
