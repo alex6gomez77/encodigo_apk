@@ -18,6 +18,42 @@ export const actualizarFiltro = async (db, tablaId, campo, filtro) => {
   
 }
 
+export const insertarDetallesPartidaPlantilla = async (db, obraId) => {
+  const existentes = await db.getFirstAsync(
+    'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
+    obraId
+  );
+  if (existentes?.total) {
+    throw new Error(`La obra ${obraId} ya tiene detalles de partidas.`);
+  }
+
+  const plantilla = await db.getFirstAsync(
+    'SELECT COUNT(*) AS total FROM plantillaSubPartidas'
+  );
+  if (!plantilla?.total) {
+    throw new Error('La plantilla de subpartidas no contiene filas para inicializar la obra.');
+  }
+
+  const resultado = await db.runAsync(
+    `INSERT INTO partidaDetalles
+       (IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila, Concepto, Tipo,
+        Importe, CoefAjuste, Activo, ImporteMO)
+     SELECT ?, 1, IDPartida, IDSubPartida, Fila, Concepto, Tipo,
+            'NULL', 'NULL', Activo, 'NULL'
+     FROM plantillaSubPartidas
+     ORDER BY IDPartida, IDSubPartida`,
+    obraId
+  );
+
+  if (resultado.changes !== plantilla.total) {
+    throw new Error(
+      `No se pudieron crear todas las partidas de la obra ${obraId}: se esperaban ${plantilla.total} y se insertaron ${resultado.changes}.`
+    );
+  }
+
+  return resultado.changes;
+};
+
 
 
 //OBJETOS DE OBRA
@@ -704,7 +740,126 @@ export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0
       limite,
       offset
     );
+  };
 
+  const obtenerCostosDirectosParaAsignacion = async (
+    db,
+    obraId,
+    IDRVariante,
+    IDRecurso
+  ) => {
+    const perfil = await db.getFirstAsync(
+      `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento
+       FROM obras
+       LEFT JOIN perfilsalarial
+         ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+       WHERE obras.id = ?`,
+      obraId
+    );
+    const incremento = Number(perfil?.Incremento ?? 1);
+    if (!Number.isFinite(incremento)) {
+      throw new Error(`El incremento salarial de la obra ${obraId} no es válido.`);
+    }
+
+    let CDMateriales = 0;
+    let CDManoObra = 0;
+    let CDUsoEquipos = 0;
+    let peso = 0;
+
+    if (IDRecurso) {
+      const recurso = await db.getFirstAsync(
+        'SELECT Tipo, Precio, Peso FROM recursos WHERE IDRecurso = ?',
+        IDRecurso
+      );
+      if (!recurso) {
+        throw new Error(`No se encontró el recurso ${IDRecurso} para calcular sus costos.`);
+      }
+
+      const tipo = String(recurso.Tipo ?? '').toUpperCase();
+      if (tipo === 'S' || tipo === 'J') {
+        const componentes = await db.getAllAsync(
+          `SELECT rc.Tipo, SUM(rc.Precio * c.Norma) AS Subtotal
+           FROM crecursos c
+           LEFT JOIN recursos rc ON rc.IDRecurso = c.IDRecurso
+           WHERE c.IDRecursoNorma = ?
+           GROUP BY rc.Tipo`,
+          IDRecurso
+        );
+        for (const componente of componentes) {
+          const subtotal = Number(componente.Subtotal ?? 0);
+          if (!Number.isFinite(subtotal)) {
+            throw new Error(`El recurso ${IDRecurso} contiene un costo no válido.`);
+          }
+          switch (String(componente.Tipo ?? '')) {
+            case '1':
+              CDMateriales += subtotal;
+              break;
+            case '2':
+              CDManoObra += subtotal;
+              break;
+            case '3':
+              CDUsoEquipos += subtotal;
+              break;
+            default:
+              break;
+          }
+        }
+      } else {
+        const precioRecurso = Number(recurso.Precio ?? 0);
+        if (!Number.isFinite(precioRecurso)) {
+          throw new Error(`El precio del recurso ${IDRecurso} no es válido.`);
+        }
+        if (tipo === '1') CDMateriales = precioRecurso;
+        else if (tipo === '2' || tipo === 'N') CDManoObra = precioRecurso;
+        else if (tipo === '3' || tipo === 'E') CDUsoEquipos = precioRecurso;
+        else throw new Error(`El tipo de recurso ${tipo || '(vacío)'} no es compatible.`);
+      }
+
+      peso = Number(recurso.Peso ?? 0);
+      if (!Number.isFinite(peso)) {
+        throw new Error(`El peso del recurso ${IDRecurso} no es válido.`);
+      }
+    } else {
+      const renglon = await db.getFirstAsync(
+        `SELECT CDMateriales, CDManoObra, CDUsoEquipos
+         FROM rvariantes
+         WHERE IDRVariante = ?`,
+        IDRVariante
+      );
+      if (!renglon) {
+        throw new Error(`No se encontró el renglón ${IDRVariante} para calcular sus costos.`);
+      }
+
+      CDMateriales = Number(renglon.CDMateriales ?? 0);
+      CDManoObra = Number(renglon.CDManoObra ?? 0);
+      CDUsoEquipos = Number(renglon.CDUsoEquipos ?? 0);
+      if (![CDMateriales, CDManoObra, CDUsoEquipos].every(Number.isFinite)) {
+        throw new Error(`El renglón ${IDRVariante} contiene costos no válidos.`);
+      }
+
+      const resultadoPeso = await db.getFirstAsync(
+        `SELECT COALESCE(
+                  SUM(COALESCE(crvariantes.Norma, 0) * COALESCE(recursos.Peso, 0)),
+                  0
+                ) AS peso
+         FROM crvariantes
+         INNER JOIN recursos ON recursos.IDRecurso = crvariantes.IDRecurso
+         WHERE crvariantes.IDRVariante = ?`,
+        IDRVariante
+      );
+      peso = Number(resultadoPeso?.peso ?? 0);
+      if (!Number.isFinite(peso)) {
+        throw new Error(`No se pudo calcular el peso del renglón ${IDRVariante}.`);
+      }
+    }
+
+    return {
+      CDMateriales,
+      CDManoObra,
+      CDUsoEquipos,
+      CDMOEquipos: CDManoObra * incremento + CDUsoEquipos,
+      peso,
+    };
   };
 
 export const agregarRCalObra = async (
@@ -732,11 +887,37 @@ export const agregarRCalObra = async (
     orden = (maxOrderResult?.max_orden ?? 0) + 1;
   }
 
+  const costosDirectos = await obtenerCostosDirectosParaAsignacion(
+    db,
+    obra_id,
+    IDRVariante,
+    IDRecurso
+  );
+
   return db.runAsync(
     `INSERT INTO listadodecantidades
-      (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso, observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso, observaciones, IDRecurso, IDSubEtapa, um, descripcion, conMateriales, orden
+      (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso,
+       observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden,
+       CDMateriales, CDManoObra, CDUsoEquipos, CDMOEquipos, peso)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    obra_id,
+    objetodeobra_id,
+    IDRVariante,
+    cantidad,
+    precio,
+    precioRecurso,
+    observaciones,
+    IDRecurso,
+    IDSubEtapa,
+    um,
+    descripcion,
+    conMateriales,
+    orden,
+    costosDirectos.CDMateriales,
+    costosDirectos.CDManoObra,
+    costosDirectos.CDUsoEquipos,
+    costosDirectos.CDMOEquipos,
+    costosDirectos.peso
   );
 }
 

@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  View,
+} from 'react-native';
 import { Alert } from '../utils/notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { AppText as Text } from './AppText';
+import { AppButton as Button, AppText as Text, AppTextInput as TextInput } from './AppText';
+import Modal from './NotificationModal';
 import ScreenHeader from './ScreenHeader';
 
 const formatearValor = (valor) => {
@@ -23,6 +32,9 @@ export default function PartidaDetallesScreen() {
   const [detalles, setDetalles] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
+  const [detalleEditando, setDetalleEditando] = useState(null);
+  const [formDetalle, setFormDetalle] = useState(null);
+  const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     let cancelado = false;
@@ -30,6 +42,8 @@ export default function PartidaDetallesScreen() {
     setErrorCarga('');
     setObra(null);
     setDetalles([]);
+    setDetalleEditando(null);
+    setFormDetalle(null);
 
     const cargar = async () => {
       const id = Number(obraId);
@@ -46,7 +60,7 @@ export default function PartidaDetallesScreen() {
             id
           ),
           db.getAllAsync(
-            `SELECT IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila,
+            `SELECT rowid AS detalleId, IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila,
                     Concepto, Tipo, Importe, CoefAjuste, Activo, ImporteMO
              FROM partidaDetalles
              WHERE IDObra = ?
@@ -77,6 +91,166 @@ export default function PartidaDetallesScreen() {
     };
   }, [db, obraId]);
 
+  const iniciarEdicion = (item) => {
+    if (Number(item.Activo) !== 1) return;
+
+    const valorEditable = (valor) => {
+      const texto = String(valor ?? '').trim();
+      return texto.toUpperCase() === 'NULL' ? '' : texto;
+    };
+
+    setDetalleEditando(item);
+    setFormDetalle({
+      importe: valorEditable(item.Importe),
+      importeMO: valorEditable(item.ImporteMO),
+      coefAjuste: valorEditable(item.CoefAjuste),
+      activo: Number(item.Activo) === 1,
+    });
+  };
+
+  const cancelarEdicion = () => {
+    if (guardando) return;
+    setDetalleEditando(null);
+    setFormDetalle(null);
+  };
+
+  const normalizarValorComparacion = (valor) => {
+    const texto = String(valor ?? '').trim();
+    if (!texto || texto.toUpperCase() === 'NULL') return 'NULL';
+    const numero = Number(texto);
+    return Number.isFinite(numero) ? String(numero) : texto;
+  };
+
+  const recalcularTotalesPadre = async (filas, campo) => {
+    const filaModificada = String(detalleEditando.Fila ?? '').trim();
+    const segmentos = filaModificada.split('.');
+
+    for (let nivel = segmentos.length - 1; nivel > 0; nivel -= 1) {
+      const filaPadre = segmentos.slice(0, nivel).join('.');
+      const padre = filas.find(
+        (fila) => String(fila.Fila ?? '').trim() === filaPadre
+      );
+      if (!padre) continue;
+
+      const prefijoHijo = `${filaPadre}.`;
+      const hijos = filas.filter((fila) => {
+        const filaHija = String(fila.Fila ?? '').trim();
+        const resto = filaHija.startsWith(prefijoHijo)
+          ? filaHija.slice(prefijoHijo.length)
+          : '';
+        return Boolean(resto) && !resto.includes('.');
+      });
+      if (!hijos.length) continue;
+
+      let total = 0;
+      let tieneImportes = false;
+      for (const hijo of hijos) {
+        const valor = String(hijo[campo] ?? '').trim();
+        if (!valor || valor.toUpperCase() === 'NULL') continue;
+
+        const importe = Number(valor);
+        if (!Number.isFinite(importe)) {
+          throw new Error(`El valor de ${campo} en la fila ${hijo.Fila} no es numérico.`);
+        }
+        total += importe;
+        tieneImportes = true;
+      }
+
+      const totalGuardado = tieneImportes ? total.toFixed(2) : 'NULL';
+      await db.runAsync(
+        `UPDATE partidaDetalles
+         SET ${campo} = ?
+         WHERE rowid = ? AND IDObra = ? AND IDPresupuesto = ?`,
+        totalGuardado,
+        padre.detalleId,
+        padre.IDObra,
+        padre.IDPresupuesto
+      );
+      padre[campo] = totalGuardado;
+    }
+  };
+
+  const guardarEdicion = async () => {
+    if (!detalleEditando || !formDetalle) return;
+
+    const convertirValor = (campo, valor) => {
+      const texto = valor.trim().replace(',', '.');
+      if (!texto) return 'NULL';
+      const numero = Number(texto);
+      if (!Number.isFinite(numero)) {
+        throw new Error(`El campo ${campo} debe contener un número válido.`);
+      }
+      return String(numero);
+    };
+
+    let importe;
+    let importeMO;
+    let coefAjuste;
+    try {
+      importe = convertirValor('Importe', formDetalle.importe);
+      importeMO = convertirValor('Importe MO', formDetalle.importeMO);
+      coefAjuste = convertirValor('Coef. ajuste', formDetalle.coefAjuste);
+    } catch (error) {
+      Alert.alert('Validación', error.message);
+      return;
+    }
+
+    const importeCambio =
+      normalizarValorComparacion(importe) !==
+      normalizarValorComparacion(detalleEditando.Importe);
+    const importeMOCambio =
+      normalizarValorComparacion(importeMO) !==
+      normalizarValorComparacion(detalleEditando.ImporteMO);
+
+    setGuardando(true);
+    try {
+      let detallesActualizados;
+      await db.withTransactionAsync(async () => {
+        const resultado = await db.runAsync(
+          `UPDATE partidaDetalles
+           SET Importe = ?, ImporteMO = ?, CoefAjuste = ?, Activo = ?
+           WHERE rowid = ? AND IDObra = ? AND Activo = 1`,
+          importe,
+          importeMO,
+          coefAjuste,
+          formDetalle.activo ? 1 : 0,
+          detalleEditando.detalleId,
+          detalleEditando.IDObra
+        );
+        if (resultado.changes !== 1) {
+          throw new Error('El detalle no existe o ya no está activo para edición.');
+        }
+
+        const filas = await db.getAllAsync(
+          `SELECT rowid AS detalleId, IDObra, IDPresupuesto, Fila, Importe, ImporteMO
+           FROM partidaDetalles
+           WHERE IDObra = ? AND IDPresupuesto = ?`,
+          detalleEditando.IDObra,
+          detalleEditando.IDPresupuesto
+        );
+        if (importeCambio) await recalcularTotalesPadre(filas, 'Importe');
+        if (importeMOCambio) await recalcularTotalesPadre(filas, 'ImporteMO');
+
+        detallesActualizados = await db.getAllAsync(
+          `SELECT rowid AS detalleId, IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila,
+                  Concepto, Tipo, Importe, CoefAjuste, Activo, ImporteMO
+           FROM partidaDetalles
+           WHERE IDObra = ?
+           ORDER BY IDPresupuesto ASC, IDPartida ASC, IDSubPartida ASC`,
+          detalleEditando.IDObra
+        );
+      });
+      setDetalles(detallesActualizados);
+      setDetalleEditando(null);
+      setFormDetalle(null);
+    } catch (error) {
+      const mensaje = error instanceof Error ? error.message : String(error);
+      Alert.alert('Error', `No se pudieron guardar los cambios. ${mensaje}`);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
   const renderDetalle = ({ item }) => {
     const esPartidaPrincipal = Number(item.Tipo) === 0;
     const importe = formatearValor(item.Importe);
@@ -101,10 +275,17 @@ export default function PartidaDetallesScreen() {
           {coeficiente !== null && (
             <Text style={styles.valor}>Coef. ajuste: {coeficiente}</Text>
           )}
-          <Text style={styles.estado}>
-            {Number(item.Activo) === 1 ? 'Activo' : 'Inactivo'}
-          </Text>
         </View>
+        {Number(item.Activo) === 1 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Editar valores de la fila ${item.Fila}`}
+            onPress={() => iniciarEdicion(item)}
+            style={styles.botonEditar}
+          >
+            <Text style={styles.textoBotonEditar}>Editar valores</Text>
+          </Pressable>
+        )}
       </View>
     );
   };
@@ -129,9 +310,7 @@ export default function PartidaDetallesScreen() {
       ) : (
         <FlatList
           data={detalles}
-          keyExtractor={(item, index) =>
-            `${item.IDPresupuesto}-${item.IDPartida}-${item.IDSubPartida}-${index}`
-          }
+          keyExtractor={(item) => String(item.detalleId)}
           renderItem={renderDetalle}
           contentContainerStyle={styles.lista}
           ListEmptyComponent={
@@ -139,6 +318,85 @@ export default function PartidaDetallesScreen() {
           }
         />
       )}
+      <Modal
+        visible={Boolean(detalleEditando && formDetalle)}
+        animationType="slide"
+        transparent
+        onRequestClose={cancelarEdicion}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <Text style={styles.modalTitle}>Editar valores de partida</Text>
+            <Text style={styles.modalConcepto}>
+              {detalleEditando?.Fila} - {String(detalleEditando?.Concepto ?? '').trim()}
+            </Text>
+            <Text style={styles.notaCampos}>Deja un campo vacío para guardar NULL.</Text>
+            {formDetalle && (
+              <>
+                <ScrollView
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.formulario}
+                >
+                  <Text style={styles.label}>Importe</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={formDetalle.importe}
+                    onChangeText={(importe) =>
+                      setFormDetalle((actual) => ({ ...actual, importe }))
+                    }
+                    keyboardType="decimal-pad"
+                    selectTextOnFocus
+                  />
+                  <Text style={styles.label}>Importe MO</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={formDetalle.importeMO}
+                    onChangeText={(importeMO) =>
+                      setFormDetalle((actual) => ({ ...actual, importeMO }))
+                    }
+                    keyboardType="decimal-pad"
+                    selectTextOnFocus
+                  />
+                  <Text style={styles.label}>Coeficiente de ajuste</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={formDetalle.coefAjuste}
+                    onChangeText={(coefAjuste) =>
+                      setFormDetalle((actual) => ({ ...actual, coefAjuste }))
+                    }
+                    keyboardType="decimal-pad"
+                    selectTextOnFocus
+                  />
+                  <View style={styles.estadoEditable}>
+                    <Text style={styles.label}>Activo</Text>
+                    <Switch
+                      value={formDetalle.activo}
+                      onValueChange={(activo) =>
+                        setFormDetalle((actual) => ({ ...actual, activo }))
+                      }
+                      trackColor={{ false: '#c7ccd1', true: '#8bb6d7' }}
+                      thumbColor={formDetalle.activo ? '#4b86b4' : '#f4f3f4'}
+                    />
+                  </View>
+                </ScrollView>
+                <View style={styles.botonesModal}>
+                  <Button
+                    title={guardando ? 'Guardando...' : 'Guardar'}
+                    onPress={guardarEdicion}
+                    disabled={guardando}
+                  />
+                  <Button
+                    title="Cancelar"
+                    onPress={cancelarEdicion}
+                    color="#667085"
+                    disabled={guardando}
+                  />
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -204,9 +462,73 @@ const styles = StyleSheet.create({
     color: '#555',
     fontSize: 12,
   },
-  estado: {
+  botonEditar: {
+    alignSelf: 'flex-end',
+    marginTop: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  textoBotonEditar: {
+    color: '#4b86b4',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  modalContainer: {
+    width: '100%',
+    maxHeight: '85%',
+    padding: 16,
+    borderRadius: 10,
+    backgroundColor: '#fff',
+  },
+  modalTitle: {
+    color: '#192f6a',
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  modalConcepto: {
+    color: '#444',
+    marginTop: 6,
+  },
+  notaCampos: {
     color: '#667085',
     fontSize: 12,
+    marginTop: 4,
+  },
+  formulario: {
+    paddingTop: 10,
+    paddingBottom: 8,
+  },
+  label: {
+    color: '#333',
+    fontWeight: '600',
+    marginTop: 8,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  estadoEditable: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
+  botonesModal: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 12,
   },
   loading: {
     marginTop: 24,

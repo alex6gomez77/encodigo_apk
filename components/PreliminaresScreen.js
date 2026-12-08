@@ -1110,10 +1110,31 @@ export default function PreliminaresScreen() {
 
   const cargarObjetosParaImportar = async () => {
     try {
-      const objs = await obtenerObjetosdeobras(db);
+      const [objs, objetoActivo] = await Promise.all([
+        obtenerObjetosdeobras(db),
+        obtenerObjetodeobraActivo(db),
+      ]);
+      if (!objs?.length) {
+        setObjetosdeobras([]);
+        setObjetoImportando(null);
+        Alert.alert('Validación', 'No hay objetos de obra disponibles para importar el listado.');
+        return false;
+      }
+
       setObjetosdeobras(objs);
+      const objetoPredeterminado =
+        objs.find(
+          (objeto) =>
+            String(objeto.id) === String(objetoActivo?.objetodeobra_activo)
+        ) ??
+        objs.find((objeto) => String(objeto.id) === String(objetodeobra_id)) ??
+        objs[0];
+      setObjetoImportando(String(objetoPredeterminado.id));
+      return true;
     } catch (e) {
-      Alert.alert('Error', 'No se pudieron cargar los objetos de obra.');
+      const detalle = e instanceof Error ? e.message : String(e);
+      Alert.alert('Error', `No se pudieron cargar los objetos de obra. ${detalle}`);
+      return false;
     }
   };
 
@@ -1571,9 +1592,10 @@ export default function PreliminaresScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Importar cantidades de objeto de obra`}
-          onPress={() => {
-            cargarObjetosParaImportar();
-            setModalSeleccionarObjetoImportarVisible(true);
+          onPress={async () => {
+            if (await cargarObjetosParaImportar()) {
+              setModalSeleccionarObjetoImportarVisible(true);
+            }
           }}
           style={[styles.importObjetoButton,
                     isPremiumDisabled()  && { opacity: 0.3 }]
@@ -1727,6 +1749,7 @@ export default function PreliminaresScreen() {
               >
                 <View style={[
                   commonStyles.detallesItemContainer,
+                  styles.assignedCard,
                   item.desglozado === 1
                     ? { backgroundColor: '#fff3cd', borderLeftWidth: 4, borderLeftColor: '#ffc107' }
                     : item.desglozado_padre_id
@@ -1780,8 +1803,8 @@ export default function PreliminaresScreen() {
                         </View>
                       </View>
                       {item.conMateriales ? (
-                      <View style={{position: 'absolute', top: '3', right:'4', borderRadius: 30, padding: 1, backgroundColor: '#2173468f' }}>
-                        <Text style={{fontWeight: 'bold', color: '#fff'}}>cM</Text>
+                      <View style={styles.conMaterialesBadge}>
+                        <Text style={styles.conMaterialesBadgeText}>cM</Text>
                       </View>
                       )
                     :
@@ -1854,11 +1877,9 @@ export default function PreliminaresScreen() {
                       )}
 
                       { item.conMateriales ? (
-                        <>
-                      <Text style={{position: 'absolute', top: '3', right:'3', borderRadius: 30, padding: 1, backgroundColor: '#2173468f' }}>
-                        <Text style={{fontWeight: 'bold', color: '#fff'}}>cM</Text>
-                      </Text>
-                      </>
+                      <View style={styles.conMaterialesBadge}>
+                        <Text style={styles.conMaterialesBadgeText}>cM</Text>
+                      </View>
                       )
                     :
                     ''}
@@ -1997,6 +2018,10 @@ export default function PreliminaresScreen() {
               <TouchableOpacity
                 style={commonStyles.buttonAgregar}
                 onPress={() => {
+                  if (objetoImportando == null) {
+                    Alert.alert('Validación', 'Seleccione un objeto de obra para importar el listado.');
+                    return;
+                  }
                   importarCantidadesObjeto(objetoImportando);
                   setModalSeleccionarObjetoImportarVisible(false);
                   //setImportModalVisible(true);
@@ -2902,6 +2927,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 8,
+  },
+  assignedCard: {
+    position: 'relative',
+  },
+  conMaterialesBadge: {
+    position: 'absolute',
+    top: 3,
+    right: 4,
+    zIndex: 1,
+    borderRadius: 30,
+    padding: 2,
+    backgroundColor: '#2173468f',
+  },
+  conMaterialesBadgeText: {
+    color: '#fff',
+    fontWeight: 'bold',
   },
   assignedHierarchy: {
     flex: 1,

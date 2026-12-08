@@ -30,7 +30,7 @@ import Docxtemplater from 'docxtemplater';
 
 import CryptoJS from 'crypto-js';
 import { Buffer } from 'buffer';
-import { actualizarFiltro, actualizarPrecioObra, contarObrasFiltradas, eliminarFiltro, establecerObraActiva, obtenerObras, obtenerObrasFiltradas, obtenerRenglonesAsignados } from '../db/database';
+import { actualizarFiltro, actualizarPrecioObra, contarObrasFiltradas, eliminarFiltro, establecerObraActiva, insertarDetallesPartidaPlantilla, obtenerObras, obtenerObrasFiltradas, obtenerRenglonesAsignados } from '../db/database';
 global.Buffer = global.Buffer || Buffer;
 
 
@@ -436,6 +436,8 @@ export default function ObrasScreen() {
           );
           obraId = result.lastInsertRowId;
 
+          await insertarDetallesPartidaPlantilla(db, obraId);
+
           await db.runAsync(
             `UPDATE generales SET obra_activa = ?`, [obraId]
           );
@@ -621,6 +623,13 @@ const exportarListado = async (destino) => {
                                                   FROM listadodecantidades
                                                   WHERE obra_id`, [obra_id]);
 
+    const detallesPartida = await db.getAllAsync(
+      `SELECT Fila, Importe
+       FROM partidaDetalles
+       WHERE IDObra = ? AND IDPresupuesto = 1`,
+      [obra_id]
+    );
+
     // ─────────────────────────────────────────────
     // 2. Datos de cabecera
     // ─────────────────────────────────────────────
@@ -674,6 +683,22 @@ const exportarListado = async (destino) => {
       p100onat: '1.00'
 
     };
+
+    detallesPartida.forEach(({ Fila, Importe }) => {
+      const campo = `f${String(Fila ?? '').trim()}`;
+      if (!Object.prototype.hasOwnProperty.call(data, campo)) return;
+
+      const valor = String(Importe ?? '').trim();
+      if (!valor || valor.toUpperCase() === 'NULL') {
+        data[campo] = '';
+        return;
+      }
+
+      const importe = Number(valor);
+      data[campo] = Number.isFinite(importe)
+        ? '$ ' + importe.toFixed(2)
+        : valor;
+    });
 
         // ─────────────────────────────────────────────
     // 3. Agrupar datos: Objetos -> Etapas -> Secciones -> Renglones
@@ -1084,13 +1109,17 @@ const exportarListado = async (destino) => {
           originalObra.actividadtipo_id || null,
           originalObra.user_id || 1
         ];
-        const newObra = await db.runAsync(`
-                INSERT INTO obras
-                (codigo, obra, elaboradopor_id, aprobadopor_id, identidad, p100utilidades, p100impuestos, p100vacaciones, p100contribuciones, p100gastos, p100impuestosft, precio, actividadtipo_id, user_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)
-                `, params);
-        // Obtener el ID de la nueva obra creada
-        const newObra_id = newObra.lastInsertRowId;
+        let newObra;
+        let newObra_id;
+        await db.withTransactionAsync(async () => {
+          newObra = await db.runAsync(`
+                  INSERT INTO obras
+                  (codigo, obra, elaboradopor_id, aprobadopor_id, identidad, p100utilidades, p100impuestos, p100vacaciones, p100contribuciones, p100gastos, p100impuestosft, precio, actividadtipo_id, user_id)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)
+                  `, params);
+          newObra_id = newObra.lastInsertRowId;
+          await insertarDetallesPartidaPlantilla(db, newObra_id);
+        });
         // Duplicar las partidas
         const obrapartidas = await db.getAllAsync('SELECT * FROM obrapartidas WHERE obra_id = ?', [obra_id]);
         for (const partida of obrapartidas) {
@@ -1129,7 +1158,9 @@ const exportarListado = async (destino) => {
         await cargarInicial();
         return newObra; // Retornar la nueva obra creada
     } catch (error) {
-        throw error; // Propagar el error para manejarlo en el nivel superior
+        const detalle = error instanceof Error ? error.message : String(error);
+        Alert.alert('Error', `No se pudo duplicar la obra. ${detalle}`);
+        return null;
     }
   };
 
@@ -1167,6 +1198,7 @@ const exportarListado = async (destino) => {
         copyToCacheDirectory: true,
       });   
 
+      if (res.canceled || !res.assets?.length) return;
       const archivo = res.assets[0];
       const uriArchivo = archivo.uri;                           
       // Leer contenido del archivo
@@ -1176,6 +1208,8 @@ const exportarListado = async (destino) => {
       await addObraDataImport(decryptedData);
     
     } catch (error) {
+      const detalle = error instanceof Error ? error.message : String(error);
+      Alert.alert('Error', `No se pudo importar la obra. ${detalle}`);
     }
   }
   
@@ -1249,10 +1283,14 @@ const exportarListado = async (destino) => {
         delete obra.id;
         const keys = Object.keys(obra).join(',');
         const qs   = '?,'.repeat(Object.keys(obra).length).slice(0, -1);
-        obraId = await executeSql(
-          `INSERT INTO obras (${keys}) VALUES (${qs})`,
-          Object.values(obra)
-        ).then(res => res.lastInsertRowId);
+        await db.withTransactionAsync(async () => {
+          const result = await executeSql(
+            `INSERT INTO obras (${keys}) VALUES (${qs})`,
+            Object.values(obra)
+          );
+          obraId = result.lastInsertRowId;
+          await insertarDetallesPartidaPlantilla(db, obraId);
+        });
         continue;
       }
   
@@ -2012,13 +2050,17 @@ const exportarListado = async (destino) => {
           />
 
           <View style={styles.buttonsRow}>
-            <Button title="Duplicar" onPress={() => {
+            <Button title="Duplicar" onPress={async () => {
               if (!duplicarFormData.codigo.trim() || !duplicarFormData.obra.trim()) {
                 Alert.alert('Validación', 'Debe completar Código y Obra');
                 return;
               }
-              handleDuplicarObra(obraADuplicar, duplicarFormData.codigo, duplicarFormData.obra);
-              setDuplicarModalVisible(false);
+              const obraDuplicada = await handleDuplicarObra(
+                obraADuplicar,
+                duplicarFormData.codigo,
+                duplicarFormData.obra
+              );
+              if (obraDuplicada) setDuplicarModalVisible(false);
             }} />
             <Button title="Cancelar" color="red" onPress={() => setDuplicarModalVisible(false)} />
           </View>
