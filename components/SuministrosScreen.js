@@ -341,6 +341,12 @@ export default function SuministrosScreen() {
               <Text style={{ fontSize: 15, lineHeight: 22 }}>
                 {descripcionItem.Recurso || '(Sin descripción)'}
               </Text>
+
+               <Text style={{ fontSize: 14,  marginTop: 12 }}>
+                {`Precio: $${Number(descripcionItem.Precio ?? 0).toFixed(2)} | Unidad: ${descripcionItem.umedicion || descripcionItem.UM || '—'} `}
+                {Number(descripcionItem.Peso) > 0 ? `  |  Peso: ${Number(descripcionItem.Peso).toFixed(4)} kg` : ''}
+              </Text>
+
               {componentesSemielaborado.length > 0 && (
                 <View style={{ marginTop: 16 }}>
                   <Text style={{ fontSize: 14, fontWeight: 'bold', marginBottom: 8 }}>Componentes</Text>
@@ -355,10 +361,7 @@ export default function SuministrosScreen() {
                   ))}
                 </View>
               )}
-              <Text style={{ fontSize: 13, color: '#555', marginTop: 12 }}>
-                {`Precio: $${Number(descripcionItem.Precio ?? 0).toFixed(2)} | Unidad: ${descripcionItem.umedicion || descripcionItem.UM || '—'} `}
-                {Number(descripcionItem.Peso) > 0 ? `  |  Peso: ${Number(descripcionItem.Peso).toFixed(4)} kg` : ''}
-              </Text>
+             
             </View>
           </View>
         </Modal>

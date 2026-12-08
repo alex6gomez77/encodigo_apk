@@ -224,6 +224,8 @@ export default function PreliminaresScreen() {
         setFiltroVisible(Boolean(elFiltro?.valor));
         setRenglonesAsignados(asignados);
 
+       
+
       } catch (error) {
         if (estaActiva()) {
           const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -684,7 +686,7 @@ export default function PreliminaresScreen() {
           renglon.IDRecurso,
           renglon.um,
           renglon.descripcion,
-          0
+          0 // Sin Materiales
         );
         // Marcar el renglón original como desglozado
         await db.runAsync(
@@ -1729,7 +1731,7 @@ export default function PreliminaresScreen() {
                     ? { backgroundColor: '#fff3cd', borderLeftWidth: 4, borderLeftColor: '#ffc107' }
                     : item.desglozado_padre_id
                     ? { backgroundColor: '#e8f5e9', borderLeftWidth: 4, borderLeftColor: '#4caf50' }
-                    : {}
+                    : { borderLeftWidth: 4, borderLeftColor: '#535353'}
                 ]}>
                   {modoReducido ? (
                     <>
@@ -1777,6 +1779,13 @@ export default function PreliminaresScreen() {
                           </Text>
                         </View>
                       </View>
+                      {item.conMateriales ? (
+                      <View style={{position: 'absolute', top: '3', right:'3', borderRadius: 30, padding: 1, backgroundColor: '#2173468f' }}>
+                        <Text style={{fontWeight: 'bold', color: '#fff'}}>cM</Text>
+                      </View>
+                      )
+                    :
+                    ''}
                     </>
                   ) : (
                     <>
@@ -1843,6 +1852,16 @@ export default function PreliminaresScreen() {
                           {item.observaciones}
                         </Text>
                       )}
+
+                      { item.conMateriales ? (
+                        <>
+                      <Text style={{position: 'absolute', top: '3', right:'3', borderRadius: 30, padding: 1, backgroundColor: '#2173468f' }}>
+                        <Text style={{fontWeight: 'bold', color: '#fff'}}>cM</Text>
+                      </Text>
+                      </>
+                      )
+                    :
+                    ''}
                     </>
                   )}
                 </View>
@@ -2901,18 +2920,18 @@ const styles = StyleSheet.create({
   },
   assignedPrice: {
     fontSize: 14,
-    marginTop: 3,
+    marginTop: 0,
     paddingRight: 5,
   },
   subetapa: {
     fontSize: 12,
-    marginTop: 3,
+    marginTop: 0,
     paddingRight: 5,
   },
   assignedNotes: {
     fontSize: 12,
     color: '#555',
-    marginTop: 3,
+    marginTop: 0,
   },
   
   suministroAsignado: {    

@@ -744,6 +744,7 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
             listadodecantidades.precioRecurso,
             listadodecantidades.observaciones,
             listadodecantidades.um,
+            listadodecantidades.cm as conMateriales,
             listadodecantidades.orden,
             listadodecantidades.desglozado,
             listadodecantidades.desglozado_padre_id,
