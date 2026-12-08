@@ -2,11 +2,11 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   ScrollView,
-  Modal,
   Pressable
 } from 'react-native';
+import Modal from './NotificationModal';
+import { Alert } from '../utils/notifications';
 import { AppText as Text, AppTextInput as TextInput, AppPicker as Picker } from './AppText';
 
 import { commonStyles } from '../styles/commonStyles.js';

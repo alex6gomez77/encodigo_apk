@@ -3,13 +3,13 @@ import {
   View,
   StyleSheet,
   Button,
-  Alert,
   ScrollView,
   TouchableOpacity,
-  Modal,
   Platform,
   Pressable
 } from 'react-native';
+import { Alert } from '../utils/notifications';
+import Modal from './NotificationModal';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 
 import { commonStyles } from '../styles/commonStyles.js';

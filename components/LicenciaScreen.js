@@ -1,5 +1,7 @@
 import  { useState, useEffect } from 'react';
-import { View, StyleSheet, Alert, ScrollView, Pressable, Linking, Modal, TouchableOpacity} from 'react-native';
+import { View, StyleSheet, ScrollView, Pressable, Linking, TouchableOpacity} from 'react-native';
+import { Alert } from '../utils/notifications';
+import Modal from './NotificationModal';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';

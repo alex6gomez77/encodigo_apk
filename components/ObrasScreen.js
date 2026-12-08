@@ -2,8 +2,10 @@ import { useState, useRef, useEffect,  useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   View, ScrollView, StyleSheet,
-  Modal, Alert, TouchableOpacity, Pressable
+  TouchableOpacity, Pressable
 } from 'react-native';
+import { Alert } from '../utils/notifications';
+import Modal from './NotificationModal';
 import { Swipeable, RectButton } from 'react-native-gesture-handler';
 import { AppText as Text, AppTextInput as TextInput, AppButton as Button } from './AppText';
 
@@ -86,6 +88,7 @@ export default function ObrasScreen() {
       setHayMas(primeros.length < total);
       setCadenafiltro(elFiltro?.filtro ?? '');
       setFiltroVisible(Boolean(elFiltro?.valor));
+      setFiltro(typeof elFiltro?.valor === 'string' ? elFiltro.valor : '');
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -316,7 +319,8 @@ export default function ObrasScreen() {
   };
 
   const aplicarFiltroObras = () => {
-    setFiltroObraAplicado(filtroObra.trim());
+    const filtroAplicado = filtroObra.trim();
+    setFiltroObraAplicado(filtroAplicado);
     setModalFiltroVisible(false);
   };
 
@@ -615,8 +619,10 @@ const exportarListado = async (destino) => {
    //Perfil
     const data = {
       obra1: fObra,
+      obra2: fObra,
       costo: '$ ' + Number(obraData.precio ?? 0).toFixed(4),
       perfil: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
+      perfil2: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
       elaboradopor: obraData.nombreelaborado || '',
       cargoelaboradopor: obraData.cargoelaborado || '',
       aprobadopor: obraData.nombreaprobado || '',
@@ -624,10 +630,36 @@ const exportarListado = async (destino) => {
       fecha1,
       fechahoy: fecha1,
 
-
-
-
+      f1: '',
+      'f1.1': '',
+      'f1.2': '',
+      f2: '',
+      'f2.1': '',
+      'f2.2': '',
+      f3: '',
+      f4: '',
       f5: '$ ' + Number(obraData.precio ?? 0).toFixed(4),
+      f6: '',
+      f7: '',
+      f8: '',
+      f9: '',
+      f10: '',
+      'f10.1': '',
+      'f10.2': '',
+      'f10.3': '',
+      'f10.4': '',
+      f11: '',
+      f12: '',
+      f13: '',
+      f14: '',
+      f15: '',
+      f16: '',
+      f17: '',
+      f18: '',
+      f19: '',
+
+      utilidad: '15.00',
+      p100onat: '1.00'
 
     };
 
@@ -678,7 +710,7 @@ const exportarListado = async (destino) => {
         etapaObj.seccionesMap.get(seccionKey).renglones.push({
           codigo_rc: f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante),
           descripcion_rc: f.suministro_nombre ?? f.RVariante ?? '',
-          c_rc: cantidadRC.toFixed(3),
+          c_rc: cantidadRC.toFixed(4),
           u_rc: f.um ?? '',
           p_rc: '$ ' + precioRC.toFixed(2),
           i_rc: '$ ' + importeRC.toFixed(2),
@@ -813,7 +845,6 @@ const exportarListado = async (destino) => {
   async function handleSaveObra(obra) {
     //esto creo que ya no va
     //probando
-    Alert.alert('Debug', 'handleSaveObra ejecutado');
     if (!obra || !obra.id) {
       Alert.alert('Error', 'Obra no válida');
       return;
@@ -1621,7 +1652,7 @@ const exportarListado = async (destino) => {
                
 
                 <TouchableOpacity
-                  onPress={() => handleSaveObra(obra)}
+                  onPress={() => exportarCantidadesObra(obra)}
                   style={[
                     commonStyles.buttonObraFlotante, 
                     {backgroundColor: "#217346"}, 
@@ -1630,22 +1661,10 @@ const exportarListado = async (destino) => {
                   ]}
                   disabled={lalicencia?.licenseKey === 'TRIAL'  ||  isPremiumDisabled()}
                 >
-                  <FontAwesome5 name="save" size={15} color={exportando ? '#999' : '#ffffff'} />
+                  <FontAwesome5 name="file-excel" size={15} color={exportando ? '#999' : '#ffffff'} />
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  onPress={() => handleSaveObra(obra)}
-                  style={[
-                    commonStyles.buttonObraFlotante, 
-                    {backgroundColor: "#4b86b4"}, 
-                    exportando && { opacity: 0.5 }, 
-                    (lalicencia?.licenseKey === 'TRIAL'  ||  isPremiumDisabled() ) && { opacity: 0.3 }
-                  ]}
-                  disabled={lalicencia?.licenseKey === 'TRIAL'  ||  isPremiumDisabled()}
-                >
-                  <FontAwesome5 name="save" size={15} color={exportando ? '#999' : '#ffffff'} />
-                </TouchableOpacity>
-
+                
                 <TouchableOpacity
                  // onPress={() => handleExportarObraWORD(obra)}
                  onPress={() => preguntarDestinoExportacion(obra)}

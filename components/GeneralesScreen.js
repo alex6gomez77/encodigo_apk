@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { View, StyleSheet, Button, Alert, ScrollView, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, Button, ScrollView, TouchableOpacity } from 'react-native';
+import { Alert } from '../utils/notifications';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import { useSQLiteContext } from 'expo-sqlite';
 import { commonStyles } from '../styles/commonStyles';

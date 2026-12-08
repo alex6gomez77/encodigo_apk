@@ -71,28 +71,33 @@ export const activarEtapa = (db, IDSobreGrupo) => {
 
 
 // Contar total filtrado (útil para saber si hay más páginas)
-export const contarRenglonesFiltrados = async (db, tablaId) => {
+export const contarRenglonesFiltrados = async (db, tablaId, busqueda) => {
   const filtro = await db.getFirstAsync(
     'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
     tablaId
   );
 
-  if (!filtro || !filtro.valor) {
-    const row = await db.getFirstAsync('SELECT COUNT(*) as total FROM rvariantes');
-    return row?.total ?? 0;
+  const condiciones = [];
+  const parametros = [];
+  if (filtro?.valor && filtro.campo === 'rvariantes.IDSubGrupo') {
+    condiciones.push('IDSubGrupo LIKE ?');
+    parametros.push(`${filtro.valor}%`);
   }
 
-  const patron = `%${filtro.valor}%`;
-  const row = filtro.campo === 'rvariantes.IDSubGrupo'
-    ? await db.getFirstAsync(
-        'SELECT COUNT(*) AS total FROM rvariantes WHERE IDSubGrupo LIKE ?',
-        `${filtro.valor}%`
-      )
-    : await db.getFirstAsync(
-        'SELECT COUNT(*) AS total FROM rvariantes WHERE IDRVariante LIKE ? OR RVariante LIKE ?',
-        patron,
-        patron
-      );
+  const termino = busqueda === undefined
+    ? (filtro?.valor && filtro.campo !== 'rvariantes.IDSubGrupo' ? filtro.valor : '')
+    : busqueda.trim();
+  if (termino) {
+    const patron = `%${termino}%`;
+    condiciones.push('(IDRVariante LIKE ? OR RVariante LIKE ?)');
+    parametros.push(patron, patron);
+  }
+
+  const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
+  const row = await db.getFirstAsync(
+    `SELECT COUNT(*) AS total FROM rvariantes ${where}`,
+    ...parametros
+  );
   return row?.total ?? 0;
 };
 
@@ -104,7 +109,13 @@ export const obtenerRenglonesPaginados = (db,limite = 50, offset = 0) => {
   );
 };
 
-export const obtenerRenglonesFiltrados = async (db, tablaId, limite = 50, offset = 0) => {
+export const obtenerRenglonesFiltrados = async (
+  db,
+  tablaId,
+  limite = 50,
+  offset = 0,
+  busqueda
+) => {
   const filtro = await db.getFirstAsync(
     'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
     tablaId
@@ -124,32 +135,28 @@ export const obtenerRenglonesFiltrados = async (db, tablaId, limite = 50, offset
     LEFT JOIN unidadesmedidas ON unidadesmedidas.um = rvariantes.UM
   `;
   
-  if (!filtro?.valor) {
-    return db.getAllAsync(
-      `${consultaBase} ORDER BY rvariantes.IDRVariante ASC LIMIT ? OFFSET ?`,
-      limite,
-      offset
-    );
+  const condiciones = [];
+  const parametros = [];
+  if (filtro?.valor && filtro.campo === 'rvariantes.IDSubGrupo') {
+    condiciones.push('rvariantes.IDSubGrupo LIKE ?');
+    parametros.push(`${filtro.valor}%`);
   }
 
-  if (filtro.campo === 'rvariantes.IDSubGrupo') {
-    return db.getAllAsync(
-      `${consultaBase}
-       WHERE rvariantes.IDSubGrupo LIKE ?
-       ORDER BY rvariantes.IDRVariante ASC LIMIT ? OFFSET ?`,
-      `${filtro.valor}%`,
-      limite,
-      offset
-    );
+  const termino = busqueda === undefined
+    ? (filtro?.valor && filtro.campo !== 'rvariantes.IDSubGrupo' ? filtro.valor : '')
+    : busqueda.trim();
+  if (termino) {
+    const patron = `%${termino}%`;
+    condiciones.push('(rvariantes.RVariante LIKE ? OR rvariantes.IDRVariante LIKE ?)');
+    parametros.push(patron, patron);
   }
 
-  const patron = `%${filtro.valor}%`;
+  const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
   return db.getAllAsync(
     `${consultaBase}
-     WHERE rvariantes.RVariante LIKE ? OR rvariantes.IDRVariante LIKE ?
+     ${where}
      ORDER BY rvariantes.IDRVariante ASC LIMIT ? OFFSET ?`,
-    patron,
-    patron,
+    ...parametros,
     limite,
     offset
   );
@@ -280,30 +287,32 @@ export const obtenerSeccionesFiltradas = (db,tablaId, limite = 50, offset = 0) =
   //CAPITULOS
 
   // Contar total filtrado (útil para saber si hay más páginas)
-export const contarCapitulosFiltrados = async (db, tablaId) => {
+export const contarCapitulosFiltrados = async (db, tablaId, busqueda) => {
   const filtro = await db.getFirstAsync(
     'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
     tablaId
   );
-  if (!filtro || !filtro.valor) {
-    const row = await db.getFirstAsync('SELECT COUNT(*) as total FROM grupos');
-    return row?.total ?? 0;
+  const condiciones = [];
+  const parametros = [];
+  if (filtro?.valor && filtro.campo === 'grupos.IDSobreGrupo') {
+    condiciones.push('grupos.IDSobreGrupo LIKE ?');
+    parametros.push(`${filtro.valor}%`);
   }
 
-  const patron = `%${filtro.valor}%`;
-  const row = filtro.campo === 'grupos.IDSobreGrupo'
-    ? await db.getFirstAsync(
-        `SELECT COUNT(*) AS total
-         FROM grupos
-         WHERE grupos.IDSobreGrupo LIKE ?`,
-        `${filtro.valor}%`
-      )
-    : await db.getFirstAsync(
-        `SELECT COUNT(*) AS total FROM grupos
-         WHERE IDGrupo LIKE ? OR Grupo LIKE ?`,
-        patron,
-        patron
-      );
+  const termino = busqueda === undefined
+    ? (filtro?.valor && filtro.campo !== 'grupos.IDSobreGrupo' ? filtro.valor : '')
+    : busqueda.trim();
+  if (termino) {
+    const patron = `%${termino}%`;
+    condiciones.push('(IDGrupo LIKE ? OR Grupo LIKE ?)');
+    parametros.push(patron, patron);
+  }
+
+  const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
+  const row = await db.getFirstAsync(
+    `SELECT COUNT(*) AS total FROM grupos ${where}`,
+    ...parametros
+  );
   return row?.total ?? 0;
 };
 
@@ -315,74 +324,76 @@ export const obtenerCapitulosPaginados = (db,limite = 50, offset = 0) => {
   );
 };
 
-export const obtenerCapitulosFiltrados = async (db, tablaId, limite = 50, offset = 0) => {
+export const obtenerCapitulosFiltrados = async (
+  db,
+  tablaId,
+  limite = 50,
+  offset = 0,
+  busqueda
+) => {
   const filtro = await db.getFirstAsync(
     'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
     tablaId
   );
-    if (!filtro || !filtro.valor) {  
-       
-      return db.getAllAsync(
-        ` SELECT grupos.*, sobregrupos.SobreGrupo
-          FROM grupos 
-          LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo 
-          ORDER BY IDGrupo ASC LIMIT ? OFFSET ?
-        `,
-        limite,
-        offset
-      );
-    }
-    
-    const patron = `%${filtro.valor}%`;     
-    if (filtro.campo === 'grupos.IDSobreGrupo') {
-      return db.getAllAsync(
-        `SELECT grupos.*, sobregrupos.SobreGrupo
-         FROM grupos
-         LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo
-         WHERE grupos.IDSobreGrupo LIKE ?
-         ORDER BY grupos.IDGrupo ASC LIMIT ? OFFSET ?`,
-        `${filtro.valor}%`,
-        limite,
-        offset
-      );
-    }
-    return db.getAllAsync(
-        ` SELECT grupos.*, sobregrupos.SobreGrupo 
-        FROM grupos 
-        LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo 
-        WHERE grupo LIKE ? OR IDGrupo LIKE ? ORDER BY grupos.IDGrupo ASC LIMIT ? OFFSET ?`,
-        patron,
-        patron,
-        limite,
-        offset
-      );
+  const condiciones = [];
+  const parametros = [];
+  if (filtro?.valor && filtro.campo === 'grupos.IDSobreGrupo') {
+    condiciones.push('grupos.IDSobreGrupo LIKE ?');
+    parametros.push(`${filtro.valor}%`);
+  }
+
+  const termino = busqueda === undefined
+    ? (filtro?.valor && filtro.campo !== 'grupos.IDSobreGrupo' ? filtro.valor : '')
+    : busqueda.trim();
+  if (termino) {
+    const patron = `%${termino}%`;
+    condiciones.push('(grupos.Grupo LIKE ? OR grupos.IDGrupo LIKE ?)');
+    parametros.push(patron, patron);
+  }
+
+  const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
+  return db.getAllAsync(
+    `SELECT grupos.*, sobregrupos.SobreGrupo
+     FROM grupos
+     LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo
+     ${where}
+     ORDER BY grupos.IDGrupo ASC LIMIT ? OFFSET ?`,
+    ...parametros,
+    limite,
+    offset
+  );
   };
 
 
   //SUBCAPITULOS
 
   // Contar total filtrado (útil para saber si hay más páginas)
-export const contarSubCapitulosFiltrados = async (db, tablaId) => {
+export const contarSubCapitulosFiltrados = async (db, tablaId, busqueda) => {
   const filtro = await db.getFirstAsync(
     'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
     tablaId
   );
-  if (!filtro || !filtro.valor) {
-    const row = await db.getFirstAsync('SELECT COUNT(*) as total FROM subgrupos');
-    return row?.total ?? 0;
+  const condiciones = [];
+  const parametros = [];
+  if (filtro?.valor && filtro.campo === 'subgrupos.IDGrupo') {
+    condiciones.push('subgrupos.IDGrupo LIKE ?');
+    parametros.push(`${filtro.valor}%`);
   }
 
-  const patron = `%${filtro.valor}%`;
-  const row = filtro.campo === 'subgrupos.IDGrupo'
-    ? await db.getFirstAsync(
-        'SELECT COUNT(*) AS total FROM subgrupos WHERE IDGrupo LIKE ?',
-        `${filtro.valor}%`
-      )
-    : await db.getFirstAsync(
-        'SELECT COUNT(*) AS total FROM subgrupos WHERE IDSubGrupo LIKE ? OR SubGrupo LIKE ?',
-        patron,
-        patron
-      );
+  const termino = busqueda === undefined
+    ? (filtro?.valor && filtro.campo !== 'subgrupos.IDGrupo' ? filtro.valor : '')
+    : busqueda.trim();
+  if (termino) {
+    const patron = `%${termino}%`;
+    condiciones.push('(subgrupos.IDSubGrupo LIKE ? OR subgrupos.SubGrupo LIKE ?)');
+    parametros.push(patron, patron);
+  }
+
+  const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
+  const row = await db.getFirstAsync(
+    `SELECT COUNT(*) AS total FROM subgrupos ${where}`,
+    ...parametros
+  );
   return row?.total ?? 0;
 };
 
@@ -394,48 +405,45 @@ export const obtenerSubCapitulosPaginados = (db,limite = 50, offset = 0) => {
   );
 };
 
-export const obtenerSubCapitulosFiltrados = async (db, tablaId, limite = 50, offset = 0) => {
+export const obtenerSubCapitulosFiltrados = async (
+  db,
+  tablaId,
+  limite = 50,
+  offset = 0,
+  busqueda
+) => {
   const filtro = await db.getFirstAsync(
     'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
     tablaId
   );
-    if (!filtro || !filtro.valor) {         
-      return db.getAllAsync(
-        ` SELECT subgrupos.*, subgrupos.SubGrupo, grupos.Grupo , sobregrupos.SobreGrupo
-          FROM subgrupos 
-          LEFT JOIN grupos ON grupos.IDGrupo = subgrupos.IDGrupo 
-          LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo 
-          ORDER BY IDSubGrupo ASC LIMIT ? OFFSET ?
-        `,
-        limite,
-        offset
-      );
-    }      
-    const patron = `%${filtro.valor}%`;  
-    if (filtro.campo === 'subgrupos.IDGrupo') {
-      return db.getAllAsync(
-        `SELECT subgrupos.*, subgrupos.SubGrupo, grupos.Grupo, sobregrupos.SobreGrupo
-         FROM subgrupos
-         LEFT JOIN grupos ON grupos.IDGrupo = subgrupos.IDGrupo
-         LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo
-         WHERE subgrupos.IDGrupo LIKE ?
-         ORDER BY grupos.IDGrupo ASC LIMIT ? OFFSET ?`,
-        `${filtro.valor}%`,
-        limite,
-        offset
-      );
-    }
-    return db.getAllAsync(
-        ` SELECT subgrupos.*, subgrupos.SubGrupo, grupos.Grupo , sobregrupos.SobreGrupo 
-          FROM subgrupos 
-          LEFT JOIN grupos ON grupos.IDGrupo = subgrupos.IDGrupo 
-          LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo 
-          WHERE subgrupo LIKE ? OR IDSubGrupo LIKE ? ORDER BY subgrupos.IDSubGrupo ASC LIMIT ? OFFSET ?`,
-        patron,
-        patron,
-        limite,
-        offset
-      );
+  const condiciones = [];
+  const parametros = [];
+  if (filtro?.valor && filtro.campo === 'subgrupos.IDGrupo') {
+    condiciones.push('subgrupos.IDGrupo LIKE ?');
+    parametros.push(`${filtro.valor}%`);
+  }
+
+  const termino = busqueda === undefined
+    ? (filtro?.valor && filtro.campo !== 'subgrupos.IDGrupo' ? filtro.valor : '')
+    : busqueda.trim();
+  if (termino) {
+    const patron = `%${termino}%`;
+    condiciones.push('(subgrupos.SubGrupo LIKE ? OR subgrupos.IDSubGrupo LIKE ?)');
+    parametros.push(patron, patron);
+  }
+
+  const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
+  return db.getAllAsync(
+    `SELECT subgrupos.*, grupos.Grupo, sobregrupos.SobreGrupo
+     FROM subgrupos
+     LEFT JOIN grupos ON grupos.IDGrupo = subgrupos.IDGrupo
+     LEFT JOIN sobregrupos ON sobregrupos.IDSobreGrupo = grupos.IDSobreGrupo
+     ${where}
+     ORDER BY subgrupos.IDSubGrupo ASC LIMIT ? OFFSET ?`,
+    ...parametros,
+    limite,
+    offset
+  );
   };
 
 //OBRAS
@@ -744,6 +752,7 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
             listadodecantidades.precioRecurso,
             listadodecantidades.observaciones,
             listadodecantidades.um,
+            listadodecantidades.cm as conMateriales,
             listadodecantidades.orden,
             listadodecantidades.desglozado,
             listadodecantidades.desglozado_padre_id,

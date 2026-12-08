@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -9,16 +8,20 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Alert } from '../utils/notifications';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect } from '@react-navigation/native';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useSQLiteContext } from 'expo-sqlite';
 import { AppText as Text } from './AppText';
 import ScreenHeader from './ScreenHeader';
 import { commonStyles } from '../styles/commonStyles';
 import { useSuministroSelection } from '../contexts/SuministroSelectionContext';
-import { contarSuministros, obtenerSuministros, obtenerComponentesSuministro } from '../db/database';
+import { actualizarFiltro, contarSuministros, obtenerSuministros, obtenerComponentesSuministro } from '../db/database';
 
 const PAGE_SIZE = 50;
+const FILTRO_SUMINISTROS_ID = 'SUM';
+const FILTRO_SUMINISTROS_SELECCION_ID = 'SUM_SEL';
 
 const TIPOS = [
   { id: '1', label: 'Materiales' },
@@ -34,6 +37,7 @@ export default function SuministrosScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const params = useLocalSearchParams();
+  const modoSeleccion = params.soloMateriales === '1';
   const { setSelectedSuministro } = useSuministroSelection();
   const [suministros, setSuministros] = useState([]);
   const [precioSemielaborado, setPrecioSemielaborado] = useState(0);
@@ -42,9 +46,89 @@ export default function SuministrosScreen() {
   const [offset, setOffset] = useState(0);
   const [cargandoMas, setCargandoMas] = useState(false);
   const [errorCarga, setErrorCarga] = useState('');
-  const [selectedTipos, setSelectedTipos] = useState(TIPOS.map((t) => t.id));
+  const [selectedTipos, setSelectedTipos] = useState(
+    modoSeleccion ? ['1', 'S', 'J'] : TIPOS.map((t) => t.id)
+  );
+  const [filtroCargado, setFiltroCargado] = useState(false);
   const [descripcionItem, setDescripcionItem] = useState(null);
   const [componentesSemielaborado, setComponentesSemielaborado] = useState([]);
+  const busquedaRef = useRef(busqueda);
+  const selectedTiposRef = useRef(selectedTipos);
+  const filtroInicializadoRef = useRef(false);
+
+  busquedaRef.current = busqueda;
+  selectedTiposRef.current = selectedTipos;
+
+  useFocusEffect(
+    useCallback(() => {
+      let activa = true;
+
+      const cargarFiltro = async () => {
+        filtroInicializadoRef.current = false;
+        setFiltroCargado(false);
+        const tablaId = modoSeleccion
+          ? FILTRO_SUMINISTROS_SELECCION_ID
+          : FILTRO_SUMINISTROS_ID;
+        const tiposPredeterminados = modoSeleccion
+          ? ['1', 'S', 'J']
+          : TIPOS.map((tipo) => tipo.id);
+
+        try {
+          const filtro = await db.getFirstAsync(
+            'SELECT valor FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
+            [tablaId]
+          );
+          if (!activa) return;
+
+          if (filtro?.valor) {
+            const guardado = JSON.parse(filtro.valor);
+            if (
+              typeof guardado.busqueda === 'string' &&
+              Array.isArray(guardado.selectedTipos)
+            ) {
+              const tiposGuardados = guardado.selectedTipos.filter((tipo) =>
+                TIPOS.some((opcion) => opcion.id === tipo)
+              );
+              busquedaRef.current = guardado.busqueda;
+              selectedTiposRef.current = tiposGuardados;
+              setBusqueda(guardado.busqueda);
+              setSelectedTipos(tiposGuardados);
+            }
+          } else {
+            busquedaRef.current = '';
+            selectedTiposRef.current = tiposPredeterminados;
+            setBusqueda('');
+            setSelectedTipos(tiposPredeterminados);
+          }
+          filtroInicializadoRef.current = true;
+          setFiltroCargado(true);
+        } catch (error) {
+          if (activa) {
+            setFiltroCargado(true);
+            Alert.alert('Error', `No se pudo cargar el filtro de suministros. ${error.message}`);
+          }
+        }
+      };
+
+      cargarFiltro();
+
+      return () => {
+        activa = false;
+        if (filtroInicializadoRef.current) {
+          const valor = JSON.stringify({
+            busqueda: busquedaRef.current,
+            selectedTipos: selectedTiposRef.current,
+          });
+          const tablaId = modoSeleccion
+            ? FILTRO_SUMINISTROS_SELECCION_ID
+            : FILTRO_SUMINISTROS_ID;
+          actualizarFiltro(db, tablaId, 'suministros', valor).catch((error) => {
+            Alert.alert('Error', `No se pudo guardar el filtro de suministros. ${error.message}`);
+          });
+        }
+      };
+    }, [db, modoSeleccion])
+  );
 
   useEffect(() => {
     let cancelado = false;
@@ -69,17 +153,8 @@ export default function SuministrosScreen() {
     return () => { cancelado = true; };
   }, [descripcionItem, db]);
 
-  const modoSeleccion = params.soloMateriales === '1';
-
   useEffect(() => {
-    if (params.soloMateriales === '1') {
-      setSelectedTipos(['1', 'S', 'J']);
-    } else {
-      setSelectedTipos(TIPOS.map((t) => t.id));
-    }
-  }, [params.soloMateriales]);
-
-  useEffect(() => {
+    if (!filtroCargado) return undefined;
     let cancelado = false;
 
     const cargar = async () => {
@@ -109,7 +184,7 @@ export default function SuministrosScreen() {
     return () => {
       cancelado = true;
     };
-  }, [db, busqueda, selectedTipos]);
+  }, [db, busqueda, selectedTipos, filtroCargado]);
 
   const cargarMas = async () => {
     if (cargandoMas || offset >= total) return;
@@ -341,6 +416,12 @@ export default function SuministrosScreen() {
               <Text style={{ fontSize: 15, lineHeight: 22 }}>
                 {descripcionItem.Recurso || '(Sin descripción)'}
               </Text>
+
+               <Text style={{ fontSize: 14,  marginTop: 12 }}>
+                {`Precio: $${Number(descripcionItem.Precio ?? 0).toFixed(2)} | Unidad: ${descripcionItem.umedicion || descripcionItem.UM || '—'} `}
+                {Number(descripcionItem.Peso) > 0 ? `  |  Peso: ${Number(descripcionItem.Peso).toFixed(4)} kg` : ''}
+              </Text>
+
               {componentesSemielaborado.length > 0 && (
                 <View style={{ marginTop: 16 }}>
                   <Text style={{ fontSize: 14, fontWeight: 'bold', marginBottom: 8 }}>Componentes</Text>
@@ -355,10 +436,7 @@ export default function SuministrosScreen() {
                   ))}
                 </View>
               )}
-              <Text style={{ fontSize: 13, color: '#555', marginTop: 12 }}>
-                {`Precio: $${Number(descripcionItem.Precio ?? 0).toFixed(2)} | Unidad: ${descripcionItem.umedicion || descripcionItem.UM || '—'} `}
-                {Number(descripcionItem.Peso) > 0 ? `  |  Peso: ${Number(descripcionItem.Peso).toFixed(4)} kg` : ''}
-              </Text>
+             
             </View>
           </View>
         </Modal>

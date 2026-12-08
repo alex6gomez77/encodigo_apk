@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, Alert, ScrollView, Modal, Clipboard, Linking } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ScrollView, Clipboard, Linking } from 'react-native';
+import { Alert } from '../utils/notifications';
+import Modal from './NotificationModal';
 import { AppText as Text } from './AppText';
 import { FontAwesome5 } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';

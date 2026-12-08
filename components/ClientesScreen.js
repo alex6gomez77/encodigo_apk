@@ -1,19 +1,22 @@
 import { useState, useRef, useEffect,  useCallback } from 'react';
 import {
-  Alert,
   FlatList,
-  Modal,
   Pressable,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Alert } from '../utils/notifications';
+import Modal from './NotificationModal';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useSQLiteContext } from 'expo-sqlite';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import ScreenHeader from './ScreenHeader';
 import { commonStyles } from '../styles/commonStyles';
+import { actualizarFiltro } from '../db/database';
+
+const FILTRO_CLIENTES_ID = 'CLI';
 
 export default function ClientesScreen() {
   const db = useSQLiteContext();
@@ -23,6 +26,10 @@ export default function ClientesScreen() {
   const [editarId, setEditarId] = useState(null);
   const [nombre, setNombre] = useState('');
   const [busqueda, setBusqueda] = useState('');
+  const busquedaRef = useRef(busqueda);
+  const filtroInicializadoRef = useRef(false);
+
+  busquedaRef.current = busqueda;
 
   const cargarClientes = useCallback(async () => {
     try {
@@ -46,9 +53,51 @@ export default function ClientesScreen() {
     }, [cargarClientes])
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      let activa = true;
+      filtroInicializadoRef.current = false;
+
+      const cargarFiltro = async () => {
+        try {
+          const filtro = await db.getFirstAsync(
+            'SELECT valor FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
+            [FILTRO_CLIENTES_ID]
+          );
+          if (!activa) return;
+
+          const busquedaGuardada = typeof filtro?.valor === 'string' ? filtro.valor : '';
+          busquedaRef.current = busquedaGuardada;
+          setBusqueda(busquedaGuardada);
+          filtroInicializadoRef.current = true;
+        } catch (error) {
+          if (activa) {
+            Alert.alert('Error', `No se pudo cargar el filtro de clientes. ${error.message}`);
+          }
+        }
+      };
+
+      cargarFiltro();
+
+      return () => {
+        activa = false;
+        if (filtroInicializadoRef.current) {
+          actualizarFiltro(db, FILTRO_CLIENTES_ID, '*', busquedaRef.current).catch((error) => {
+            Alert.alert('Error', `No se pudo guardar el filtro de clientes. ${error.message}`);
+          });
+        }
+      };
+    }, [db])
+  );
+
   const clientesFiltrados = clientes.filter(cliente =>
     String(cliente.cliente ?? '').toLocaleLowerCase().includes(busqueda.trim().toLocaleLowerCase())
   );
+
+  const cambiarBusqueda = (valor) => {
+    busquedaRef.current = valor;
+    setBusqueda(valor);
+  };
 
   const abrirAgregar = () => {
     setEditarId(null);
@@ -183,7 +232,7 @@ export default function ClientesScreen() {
           accessibilityLabel="Buscar clientes"
           placeholder="Buscar cliente..."
           value={busqueda}
-          onChangeText={setBusqueda}
+          onChangeText={cambiarBusqueda}
           style={styles.searchInput}
           autoCapitalize="none"
         />
@@ -191,7 +240,7 @@ export default function ClientesScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Limpiar búsqueda"
-            onPress={() => setBusqueda('')}
+            onPress={() => cambiarBusqueda('')}
             hitSlop={8}
           >
             <FontAwesome5 name="times-circle" size={17} color="#667085" />
