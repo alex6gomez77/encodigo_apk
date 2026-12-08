@@ -105,6 +105,18 @@ export default function ObrasScreen() {
     setExportacionVisible(true);
   };
 
+  const handlePartidaDetalles = (obra) => {
+    if (!obra?.id) {
+      Alert.alert('Error', 'No se pudo identificar la obra para mostrar sus partidas.');
+      return;
+    }
+
+    router.push({
+      pathname: '/PartidaDetalles',
+      params: { obraId: String(obra.id) },
+    });
+  };
+
 
   const loadClientes = useCallback(async (estaActiva = () => true) => {
     try {
@@ -1681,7 +1693,9 @@ const exportarListado = async (destino) => {
 
               <View>
                 <TouchableOpacity 
-                  onPress={() => handleEditarObra(obra)} 
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ver detalles de partidas de ${obra.obra || obra.codigo || 'la obra'}`}
+                  onPress={() => handlePartidaDetalles(obra)}
                   style={[
                     commonStyles.buttonObraFlotante, 
                     {backgroundColor: "#4b86b4"}, 
