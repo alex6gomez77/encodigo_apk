@@ -121,41 +121,41 @@ export default function Layout() {
   }
   
   return (
-    <YoooProvider theme="light">
-      <ToastProvider position="top" duration={4000} max={3} theme="light">
-        <SQLiteAccessGuard>
-          <SQLiteProvider
-            databaseName="database.db"
-            assetSource={{ assetId: require('../assets/database.db') }}
-            onInit={migrarObras}
-          >
-            <LicenciaProvider>
-              <View
-                style={[
-                  styles.container,
-                  {
-                    paddingTop: insets.top,
-                    paddingBottom: insets.bottom,
-                    paddingLeft: insets.left,
-                    paddingRight: insets.right,
-                  },
-                ]}
-              >
-                <StatusBar translucent backgroundColor="transparent" />
-                <SuministroSelectionProvider>
-                  <ObjetoSelectionProvider>
-                    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <YoooProvider theme="light">
+        <ToastProvider position="top" duration={4000} max={3} theme="light">
+          <SQLiteAccessGuard>
+            <SQLiteProvider
+              databaseName="database.db"
+              assetSource={{ assetId: require('../assets/database.db') }}
+              onInit={migrarObras}
+            >
+              <LicenciaProvider>
+                <View
+                  style={[
+                    styles.container,
+                    {
+                      paddingTop: insets.top,
+                      paddingBottom: insets.bottom,
+                      paddingLeft: insets.left,
+                      paddingRight: insets.right,
+                    },
+                  ]}
+                >
+                  <StatusBar translucent backgroundColor="transparent" />
+                  <SuministroSelectionProvider>
+                    <ObjetoSelectionProvider>
                       <Slot />
-                    </GestureHandlerRootView>
-                  </ObjetoSelectionProvider>
-                </SuministroSelectionProvider>
-                <Toaster position="top-center" duration={4500} richColors />
-              </View>
-            </LicenciaProvider>
-          </SQLiteProvider>
-        </SQLiteAccessGuard>
-      </ToastProvider>
-    </YoooProvider>
+                    </ObjetoSelectionProvider>
+                  </SuministroSelectionProvider>
+                  <Toaster position="top-center" duration={4500} richColors />
+                </View>
+              </LicenciaProvider>
+            </SQLiteProvider>
+          </SQLiteAccessGuard>
+        </ToastProvider>
+      </YoooProvider>
+    </GestureHandlerRootView>
   );
 }
 

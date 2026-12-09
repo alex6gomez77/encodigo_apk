@@ -40,20 +40,25 @@ export const AppPicker = forwardRef(function AppPicker({ style, itemStyle, ...pr
   );
 });
 
-export function AppButton({ title, onPress, color, disabled }) {
+export function AppButton({ title, onPress, color, disabled, style }) {
   return (
     <Pressable
       accessibilityRole="button"
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({
-        alignItems: 'center',
-        backgroundColor: color || '#4b86b4',
-        borderRadius: 5,
-        opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-      })}
+      style={({ pressed }) => [
+        {
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: color || '#4b86b4',
+          borderRadius: 5,
+          minHeight: 44,
+          opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
+          paddingHorizontal: 14,
+          paddingVertical: 9,
+        },
+        style,
+      ]}
     >
       <AppText style={{ color: '#ffffff', fontWeight: '600' }}>{title}</AppText>
     </Pressable>

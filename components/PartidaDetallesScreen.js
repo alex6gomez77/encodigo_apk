@@ -11,7 +11,8 @@ import {
 import { Alert } from '../utils/notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { AppButton as Button, AppText as Text, AppTextInput as TextInput } from './AppText';
+import { insertarDetallesPartidaPlantilla } from '../db/database';
+import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import Modal from './NotificationModal';
 import ScreenHeader from './ScreenHeader';
 
@@ -54,24 +55,36 @@ export default function PartidaDetallesScreen() {
       }
 
       try {
-        const [obraCargada, detallesCargados] = await Promise.all([
-          db.getFirstAsync(
-            'SELECT id, codigo, obra FROM obras WHERE id = ?',
-            id
-          ),
-          db.getAllAsync(
-            `SELECT rowid AS detalleId, IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila,
-                    Concepto, Tipo, Importe, CoefAjuste, Activo, ImporteMO
-             FROM partidaDetalles
-             WHERE IDObra = ?
-             ORDER BY IDPresupuesto ASC, IDPartida ASC, IDSubPartida ASC`,
-            id
-          ),
-        ]);
+        const obraCargada = await db.getFirstAsync(
+          'SELECT id, codigo, obra FROM obras WHERE id = ?',
+          id
+        );
         if (cancelado) return;
         if (!obraCargada) {
           throw new Error(`No se encontró la obra ${id}.`);
         }
+
+        await db.withTransactionAsync(async () => {
+          if (cancelado) return;
+          const existentes = await db.getFirstAsync(
+            'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
+            id
+          );
+          if (!existentes?.total) {
+            await insertarDetallesPartidaPlantilla(db, id);
+          }
+        });
+        if (cancelado) return;
+
+        const detallesCargados = await db.getAllAsync(
+          `SELECT rowid AS detalleId, IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila,
+                  Concepto, Tipo, Importe, CoefAjuste, Activo, ImporteMO
+           FROM partidaDetalles
+           WHERE IDObra = ?
+           ORDER BY IDPresupuesto ASC, IDPartida ASC, IDSubPartida ASC`,
+          id
+        );
+        if (cancelado) return;
 
         setObra(obraCargada);
         setDetalles(detallesCargados);
@@ -335,6 +348,7 @@ export default function PartidaDetallesScreen() {
               <>
                 <ScrollView
                   keyboardShouldPersistTaps="handled"
+                  style={styles.scrollFormulario}
                   contentContainerStyle={styles.formulario}
                 >
                   <Text style={styles.label}>Importe</Text>
@@ -380,17 +394,32 @@ export default function PartidaDetallesScreen() {
                   </View>
                 </ScrollView>
                 <View style={styles.botonesModal}>
-                  <Button
-                    title={guardando ? 'Guardando...' : 'Guardar'}
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={guardando}
                     onPress={guardarEdicion}
+                    style={({ pressed }) => [
+                      styles.botonModal,
+                      styles.botonGuardar,
+                      { opacity: guardando ? 0.5 : pressed ? 0.75 : 1 },
+                    ]}
+                  >
+                    <Text style={styles.textoBotonModal}>
+                      {guardando ? 'Guardando...' : 'Guardar'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
                     disabled={guardando}
-                  />
-                  <Button
-                    title="Cancelar"
                     onPress={cancelarEdicion}
-                    color="#667085"
-                    disabled={guardando}
-                  />
+                    style={({ pressed }) => [
+                      styles.botonModal,
+                      styles.botonCancelar,
+                      { opacity: guardando ? 0.5 : pressed ? 0.75 : 1 },
+                    ]}
+                  >
+                    <Text style={styles.textoBotonModal}>Cancelar</Text>
+                  </Pressable>
                 </View>
               </>
             )}
@@ -482,6 +511,7 @@ const styles = StyleSheet.create({
   },
   modalContainer: {
     width: '100%',
+    height: '85%',
     maxHeight: '85%',
     padding: 16,
     borderRadius: 10,
@@ -504,6 +534,10 @@ const styles = StyleSheet.create({
   formulario: {
     paddingTop: 10,
     paddingBottom: 8,
+  },
+  scrollFormulario: {
+    flex: 1,
+    minHeight: 0,
   },
   label: {
     color: '#333',
@@ -529,6 +563,30 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
     marginTop: 12,
+    flexShrink: 0,
+  },
+  botonModal: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
+    borderRadius: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  textoBotonModal: {
+    color: '#1d5f91',
+    fontWeight: '600',
+  },
+  botonGuardar: {
+    backgroundColor: '#1d5f91',
+    borderColor: '#174b73',
+    borderWidth: 1,
+  },
+  botonCancelar: {
+    backgroundColor: '#596579',
+    borderColor: '#424d5e',
+    borderWidth: 1,
   },
   loading: {
     marginTop: 24,

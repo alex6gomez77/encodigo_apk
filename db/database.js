@@ -493,6 +493,7 @@ const columnasObra = [
   ['p100vacaciones', 'REAL NOT NULL DEFAULT 9.09'],
   ['p100contribuciones', 'REAL NOT NULL DEFAULT 14'],
   ['p100gastos', 'REAL NOT NULL DEFAULT 1'],
+  ['p100gastosgeneralesadministracion', 'REAL NOT NULL DEFAULT 0'],
   ['p100impuestosft', 'REAL NOT NULL DEFAULT 5'],
   ['p100osde', 'REAL NOT NULL DEFAULT 0'],
   ['contribucionespecial', 'REAL NOT NULL DEFAULT 0'],
@@ -861,6 +862,28 @@ export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0
       peso,
     };
   };
+
+export const calcularPrecioUnitarioParaObra = async (
+  db,
+  obraId,
+  IDRVariante,
+  IDRecurso,
+  conMateriales
+) => {
+  const costos = await obtenerCostosDirectosParaAsignacion(
+    db,
+    obraId,
+    IDRVariante,
+    IDRecurso
+  );
+  const precio =
+    costos.CDMOEquipos +
+    (Number(conMateriales) === 1 ? costos.CDMateriales : 0);
+  if (!Number.isFinite(precio)) {
+    throw new Error(`No se pudo calcular un precio válido para la obra ${obraId}.`);
+  }
+  return precio;
+};
 
 export const agregarRCalObra = async (
   db,

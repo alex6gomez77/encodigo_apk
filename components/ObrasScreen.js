@@ -36,6 +36,8 @@ global.Buffer = global.Buffer || Buffer;
 
 const TABLA_ID = 'OB';
 const LIMITE = 50;
+const obtenerPerfilPredeterminado = (perfiles) =>
+  perfiles.find((perfil) => Number(perfil.Activo) === 1) ?? perfiles[0] ?? null;
 
 export default function ObrasScreen() {
 
@@ -124,11 +126,12 @@ export default function ObrasScreen() {
       if (!estaActiva()) return;
 
       setClientes(lista);
-      setFormData((actual) => (
-        actual.cliente_id || lista.length === 0
-          ? actual
-          : { ...actual, cliente_id: String(lista[0].id) }
-      ));
+      setFormData((actual) => {
+        if (lista.some((cliente) => String(cliente.id) === String(actual.cliente_id))) {
+          return actual;
+        }
+        return { ...actual, cliente_id: lista[0] ? String(lista[0].id) : '' };
+      });
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : String(error);
@@ -142,6 +145,23 @@ export default function ObrasScreen() {
       const lista = await db.getAllAsync('SELECT * FROM perfilsalarial ORDER BY IDPerfilSalarial');
       if (!estaActiva()) return;
       setPerfilsalariales(lista);
+      setFormData((actual) => {
+        if (
+          lista.some(
+            (perfil) =>
+              String(perfil.IDPerfilSalarial) === String(actual.perfilsalarial_id)
+          )
+        ) {
+          return actual;
+        }
+        const perfilPredeterminado = obtenerPerfilPredeterminado(lista);
+        return {
+          ...actual,
+          perfilsalarial_id: perfilPredeterminado
+            ? String(perfilPredeterminado.IDPerfilSalarial)
+            : '',
+        };
+      });
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : String(error);
@@ -296,15 +316,16 @@ export default function ObrasScreen() {
 
   const defaultForm = {
     codigo: '',
-    cliente_id: '1',
+    cliente_id: '',
     obra: '',
     p100utilidades: '15',
     p100impuestos: '10',
     p100vacaciones: '9.09',
     p100contribuciones: '14',
     p100gastos: '1',
+    p100gastosgeneralesadministracion: '0',
     p100impuestosft: '5',
-    p100osde: '',
+    p100osde: '0',
     perfilsalarial_id: '',
     observaciones: '',
   };
@@ -318,9 +339,13 @@ export default function ObrasScreen() {
   }, [modalFiltroVisible]);
 
   const resetForm = () => {
+    const perfilPredeterminado = obtenerPerfilPredeterminado(perfilsalariales);
     setFormData({
       ...defaultForm,
       cliente_id: clientes.length > 0 ? String(clientes[0].id) : '',
+      perfilsalarial_id: perfilPredeterminado
+        ? String(perfilPredeterminado.IDPerfilSalarial)
+        : '',
     });
   };
 
@@ -384,15 +409,26 @@ export default function ObrasScreen() {
     const impuestos = leerNumero(formData.p100impuestos, 'Porcentaje Impuestos');
     const vacaciones = leerNumero(formData.p100vacaciones, 'Porcentaje Vacaciones');
     const contribuciones = leerNumero(formData.p100contribuciones, 'Porcentaje Contribuciones');
-    const gastos = leerNumero(formData.p100gastos, 'Porcentaje Gastos');
+    const gastos = leerNumero(
+      formData.p100gastos,
+      'Gastos asociados a la producción'
+    );
+    const gastosGeneralesAdministracion = leerNumero(
+      formData.p100gastosgeneralesadministracion,
+      'Gastos generales y de administración'
+    );
     const impuestosFt = leerNumero(formData.p100impuestosft, 'Porcentaje Impuestos FT');
-    const osde = leerNumero(formData.p100osde, 'Porcentaje OSDE');
+    const osde = leerNumero(
+      formData.p100osde,
+      'Gastos por financiamiento entregado a la OSDE'
+    );
     const valoresNumericos = [
       utilidades,
       impuestos,
       vacaciones,
       contribuciones,
       gastos,
+      gastosGeneralesAdministracion,
       impuestosFt,
       osde,
     ];
@@ -414,7 +450,8 @@ export default function ObrasScreen() {
         await db.runAsync(
           `UPDATE obras SET
              codigo = ?, obra = ?, cliente_id = ?,observaciones = ?, autor = ?, p100utilidades = ?, p100impuestos = ?,
-               p100vacaciones = ?, p100contribuciones = ?, p100gastos = ?, p100impuestosft = ?, p100osde = ?,
+               p100vacaciones = ?, p100contribuciones = ?, p100gastos = ?,
+               p100gastosgeneralesadministracion = ?, p100impuestosft = ?, p100osde = ?,
                perfilsalarial_id = ?
            WHERE id = ?`,
           ...parametros,
@@ -428,10 +465,11 @@ export default function ObrasScreen() {
           const result = await db.runAsync(
             `INSERT INTO obras
               (codigo, obra, cliente_id, observaciones, autor, p100utilidades, p100impuestos,
-               p100vacaciones, p100contribuciones, p100gastos, p100impuestosft, p100osde,
+               p100vacaciones, p100contribuciones, p100gastos,
+               p100gastosgeneralesadministracion, p100impuestosft, p100osde,
                perfilsalarial_id
                 )
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             ...parametros
           );
           obraId = result.lastInsertRowId;
@@ -458,19 +496,42 @@ export default function ObrasScreen() {
   }
 
   function handleEditarObra(obra) {
+    const clienteExiste =
+      obra.cliente_id != null &&
+      (!clientes.length ||
+        clientes.some((cliente) => String(cliente.id) === String(obra.cliente_id)));
+    const perfilExiste =
+      obra.perfilsalarial_id != null &&
+      (!perfilsalariales.length ||
+        perfilsalariales.some(
+          (perfil) => String(perfil.IDPerfilSalarial) === String(obra.perfilsalarial_id)
+        ));
+    const perfilPredeterminado = obtenerPerfilPredeterminado(perfilsalariales);
+
     setFormData({
       ...defaultForm,
       codigo: obra.codigo ?? '',
       obra: obra.obra ?? '',
-      cliente_id: obra.cliente_id == null ? '' : String(obra.cliente_id),
+      cliente_id: clienteExiste
+        ? String(obra.cliente_id)
+        : clientes[0]
+          ? String(clientes[0].id)
+          : '',
       p100utilidades: String(obra.p100utilidades ?? 15),
       p100impuestos: String(obra.p100impuestos ?? 10),
       p100vacaciones: String(obra.p100vacaciones ?? 9.09),
       p100contribuciones: String(obra.p100contribuciones ?? 14),
       p100gastos: String(obra.p100gastos ?? 1),
+      p100gastosgeneralesadministracion: String(
+        obra.p100gastosgeneralesadministracion ?? 0
+      ),
       p100impuestosft: String(obra.p100impuestosft ?? 5),
-      p100osde: obra.p100osde == null ? '' : String(obra.p100osde),      
-      perfilsalarial_id: obra.perfilsalarial_id == null ? '' : String(obra.perfilsalarial_id),
+      p100osde: String(obra.p100osde ?? 0),
+      perfilsalarial_id: perfilExiste
+        ? String(obra.perfilsalarial_id)
+        : perfilPredeterminado
+          ? String(perfilPredeterminado.IDPerfilSalarial)
+          : '',
       observaciones: obra.observaciones ?? '',
     });
     setEditarId(obra.id);
@@ -1905,123 +1966,154 @@ const exportarListado = async (destino) => {
       >
         <ScrollView style={styles.modalContainer}>
           <Text style={styles.modalTitle}>
-          {editarId ? 'Editar Obra' : 'Agregar Nueva Obra'}
+            {editarId ? 'Editar Obra' : 'Agregar Nueva Obra'}
           </Text>
 
-          <Text style={styles.label}>Código</Text>
-          <TextInput
-            style={styles.input}
-            value={formData.codigo}
-            onChangeText={text => handleChange('codigo', text)}
-          />
+          <View style={styles.formSection}>
+            <Text style={styles.formSectionTitle}>Datos generales</Text>
+            <Text style={styles.label}>Código</Text>
+            <TextInput
+              style={styles.input}
+              value={formData.codigo}
+              onChangeText={text => handleChange('codigo', text)}
+            />
 
-          <Text style={styles.label}>Nombre</Text>
-          <TextInput
-            style={styles.input}
-            value={formData.obra}
-            onChangeText={text => handleChange('obra', text)}
-          />
+            <Text style={styles.label}>Nombre</Text>
+            <TextInput
+              style={styles.input}
+              value={formData.obra}
+              onChangeText={text => handleChange('obra', text)}
+            />
 
-          <Text style={styles.label}>Cliente</Text>
-          <View style={styles.pickerWrapper}>
-            <Picker
-              selectedValue={formData.cliente_id}
-              onValueChange={value => handleChange('cliente_id', value)}
-            >
-              {clientes.map(c => (
-                <Picker.Item key={c.id} label={c.cliente} value={String(c.id)} />
-              ))}
-            </Picker>          
+            <Text style={styles.label}>Cliente</Text>
+            <View style={styles.pickerWrapper}>
+              <Picker
+                selectedValue={formData.cliente_id}
+                onValueChange={value => handleChange('cliente_id', value)}
+              >
+                {clientes.map(c => (
+                  <Picker.Item key={c.id} label={c.cliente} value={String(c.id)} />
+                ))}
+              </Picker>
+            </View>
+
+            <Text style={styles.label}>Perfil salarial</Text>
+            <View style={styles.pickerWrapper}>
+              <Picker
+                selectedValue={formData.perfilsalarial_id}
+                onValueChange={value => handleChange('perfilsalarial_id', value)}
+              >
+                {perfilsalariales.map(p => (
+                  <Picker.Item
+                    key={p.IDPerfilSalarial}
+                    label={p.PerfilSalarial}
+                    value={String(p.IDPerfilSalarial)}
+                  />
+                ))}
+              </Picker>
+            </View>
           </View>
 
-          <Text style={styles.label}>Perfil Salarial</Text>
-          <View style={styles.pickerWrapper}>
-            <Picker
-              selectedValue={formData.perfilsalarial_id}
-              onValueChange={value => handleChange('perfilsalarial_id', value)}
-            >
-              {perfilsalariales.map(p => (
-                <Picker.Item key={p.IDPerfilSalarial} label={p.PerfilSalarial} value={String(p.IDPerfilSalarial)} />
-              ))}
-            </Picker>
+          <View style={styles.formSection}>
+            <Text style={styles.formSectionTitle}>Coeficientes de distribución (%)</Text>
+            <Text style={styles.label}>Gastos asociados a la producción</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100gastos}
+              onChangeText={text => handleChange('p100gastos', text)}
+            />
+
+            <Text style={styles.label}>Gastos generales y de administración</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100gastosgeneralesadministracion}
+              onChangeText={text =>
+                handleChange('p100gastosgeneralesadministracion', text)
+              }
+            />
+
+            <Text style={styles.label}>
+              Gastos por financiamiento entregado a la OSDE
+            </Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100osde}
+              onChangeText={text => handleChange('p100osde', text)}
+            />
           </View>
-          
-          
-          {/* Campos porcentuales y otros */}
 
-          <Text style={styles.label}>Porcentaje Utilidades (%)</Text>
-          <TextInput
-            style={styles.input}
-            keyboardType="numeric"
-            value={formData.p100utilidades}
-            onChangeText={text => handleChange('p100utilidades', text)}
-          />
+          <View style={styles.formSection}>
+            <Text style={styles.formSectionTitle}>Otros coeficientes (%)</Text>
+            <Text style={styles.label}>Utilidades</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100utilidades}
+              onChangeText={text => handleChange('p100utilidades', text)}
+            />
 
-          <Text style={styles.label}>Porcentaje Impuestos (%)</Text>
-          <TextInput
-            style={styles.input}
-            keyboardType="numeric"
-            value={formData.p100impuestos}
-            onChangeText={text => handleChange('p100impuestos', text)}
-          />
+            <Text style={styles.label}>Impuestos</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100impuestos}
+              onChangeText={text => handleChange('p100impuestos', text)}
+            />
 
-          <Text style={styles.label}>Porcentaje Vacaciones (%)</Text>
-          <TextInput
-            style={styles.input}
-            keyboardType="numeric"
-            value={formData.p100vacaciones}
-            onChangeText={text => handleChange('p100vacaciones', text)}
-          />
+            <Text style={styles.label}>Vacaciones</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100vacaciones}
+              onChangeText={text => handleChange('p100vacaciones', text)}
+            />
 
-          <Text style={styles.label}>Porcentaje Contribuciones (%)</Text>
-          <TextInput
-            style={styles.input}
-            keyboardType="numeric"
-            value={formData.p100contribuciones}
-            onChangeText={text => handleChange('p100contribuciones', text)}
-          />
+            <Text style={styles.label}>Contribuciones</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100contribuciones}
+              onChangeText={text => handleChange('p100contribuciones', text)}
+            />
 
-          <Text style={styles.label}>Porcentaje Gastos (%)</Text>
-          <TextInput
-            style={styles.input}
-            keyboardType="numeric"
-            value={formData.p100gastos}
-            onChangeText={text => handleChange('p100gastos', text)}
-          />
+            <Text style={styles.label}>Impuestos sobre fuerza de trabajo</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={formData.p100impuestosft}
+              onChangeText={text => handleChange('p100impuestosft', text)}
+            />
+          </View>
 
-          <Text style={styles.label}>Porcentaje Impuestos FT (%)</Text>
-          <TextInput
-            style={styles.input}
-            keyboardType="numeric"
-            value={formData.p100impuestosft}
-            onChangeText={text => handleChange('p100impuestosft', text)}
-          />
+          <View style={styles.formSection}>
+            <Text style={styles.formSectionTitle}>Observaciones</Text>
+            <TextInput
+              style={[styles.input, { height: 80 }]}
+              multiline
+              value={formData.observaciones}
+              onChangeText={text => handleChange('observaciones', text)}
+            />
+          </View>
 
-          <Text style={styles.label}>Porcentaje OSDE (%)</Text>
-          <TextInput
-            style={styles.input}
-            keyboardType="numeric"
-            value={formData.p100osde}
-            onChangeText={text => handleChange('p100osde', text)}
-          />
-
-          
-          <Text style={styles.label}>Observaciones</Text>
-          <TextInput
-            style={[styles.input, {height: 80}]}
-            multiline
-            value={formData.observaciones}
-            onChangeText={text => handleChange('observaciones', text)}
-          />
-
-          <View style={styles.buttonsRow}> 
-          <TouchableOpacity style={commonStyles.buttonAgregar} onPress={GuardarObra} >
-                <Text style={commonStyles.buttonTextAgregar}>{editarId ? "Guardar" : "Agregar"}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={commonStyles.buttonCancelar} onPress={cancelarFormulario} >
-                <Text style={commonStyles.buttonTextAgregar}>Cancelar</Text>
-              </TouchableOpacity>
-        </View>
+          <View style={styles.buttonsRow}>
+            <TouchableOpacity
+              style={commonStyles.buttonAgregar}
+              onPress={GuardarObra}
+            >
+              <Text style={commonStyles.buttonTextAgregar}>
+                {editarId ? 'Guardar' : 'Agregar'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={commonStyles.buttonCancelar}
+              onPress={cancelarFormulario}
+            >
+              <Text style={commonStyles.buttonTextAgregar}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
         
       </Modal>
@@ -2137,6 +2229,18 @@ const styles = StyleSheet.create({
 
   modalContainer: { paddingHorizontal: 20, backgroundColor: '#f9f9f9', marginBottom: 20, paddingVertical: 10 },
   modalTitle: { fontSize: 22, fontWeight: 'bold', marginBottom: 12, textAlign: 'center' },
+  formSection: {
+    marginTop: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e4e7ec',
+  },
+  formSectionTitle: {
+    color: '#192f6a',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
   modalFiltroOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',

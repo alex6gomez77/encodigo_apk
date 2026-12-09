@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
+  ActivityIndicator,
   View,
   StyleSheet,
   ScrollView,
@@ -38,6 +39,7 @@ import {
   obtenerObjetodeobraActivo,
   establecerObjetodeobraActivo, // ✅ FIX 6: import que faltaba
   agregarRCalObra,
+  calcularPrecioUnitarioParaObra,
   obtenerRenglonesAsignados,
   eliminarObjetosDeLaObra,
   eliminarRenglonAsignado,
@@ -139,6 +141,9 @@ export default function PreliminaresScreen() {
   const [exportacionMensaje, setExportacionMensaje] = useState('');
   const [objetoExportando, setObjetoExportando] = useState(null);
   const [importando, setImportando] = useState(false);
+  const [importacionEtapa, setImportacionEtapa] = useState('');
+  const [renglonesImportados, setRenglonesImportados] = useState(0);
+  const [totalRenglonesImportar, setTotalRenglonesImportar] = useState(0);
   const [importacionmensaje, setImportacionmensaje] = useState('');
   const [importacionError, setImportacionError] = useState('');
   const [importacionMensaje, setImportacionMensaje] = useState('');
@@ -1140,9 +1145,11 @@ export default function PreliminaresScreen() {
 
 
   const importarCantidadesObjeto = async (objetodeobra_id_param) => {  
-  setImportando(true);
   setImportacionMensaje('');
   setImportacionError('');
+  setImportacionEtapa('');
+  setRenglonesImportados(0);
+  setTotalRenglonesImportar(0);
 
   try {
     const res = await DocumentPicker.getDocumentAsync({
@@ -1155,11 +1162,12 @@ export default function PreliminaresScreen() {
     });
 
     if (res.canceled || !res.assets || res.assets.length === 0) {
-      setImportando(false);
       setObjetoImportando(null);
       return;
     }
 
+    setImportando(true);
+    setImportacionEtapa('Leyendo el archivo seleccionado...');
     const uri = res.assets[0].uri;
     let contenidoBase64;
 
@@ -1174,6 +1182,8 @@ export default function PreliminaresScreen() {
       throw new Error('No se pudo leer el archivo Excel seleccionado.');
     }
 
+    setImportacionEtapa('Analizando el archivo...');
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const zip = new PizZip(contenidoBase64, { base64: true });
 
     // ─────────────────────────────────────────────────────────────
@@ -1225,9 +1235,15 @@ export default function PreliminaresScreen() {
 
     const datosRenglones = [];
     let enCabecera = false;
-    let montoTotalImportado = 0; // ✅ ACUMULADOR DE MONTO
 
-    for (const filaXml of filas) {
+    for (let filaIndex = 0; filaIndex < filas.length; filaIndex += 1) {
+      if (filaIndex > 0 && filaIndex % 200 === 0) {
+        setImportacionEtapa(
+          `Analizando filas ${filaIndex} de ${filas.length}...`
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      const filaXml = filas[filaIndex];
       const celdas = filaXml.match(/<c[^>]*>[\s\S]*?<\/c>/g) || [];
       const valoresFila = [];
 
@@ -1277,15 +1293,10 @@ export default function PreliminaresScreen() {
       const descripcion = (valoresFila[4] || '').trim();   // E - Descripción
       const cantidadRaw = (valoresFila[5] || '').trim();   // F - Cantidad
       const umRaw = (valoresFila[6] || '').trim();         // G - Unidad Medida
-      const precioRaw = (valoresFila[7] || '').trim();     // H - Precio
 
       if (!codigoRC && !descripcion) continue;
 
       const cantidadNum = Number(cantidadRaw) || 0;
-      const precioNum = Number(precioRaw) || 0;
-
-      // ✅ SUMAMOS AL TOTAL
-      montoTotalImportado += cantidadNum * precioNum;
 
       let codigoFinal = String(codigoRC);
       // Normaliza código: si viene sin ceros a la izquierda y tiene 5 dígitos, lo dejamos
@@ -1299,8 +1310,6 @@ export default function PreliminaresScreen() {
         IDRVariante: codigoFinal,
         descripcion: descripcion,
         cantidad: cantidadNum,
-        precio: precioNum,
-        precioRecurso: null,
         IDRecurso: IDRecurso,
         IDSubEtapa: (valoresFila[1] || '').trim(), // B - Etapa
         um: umRaw,
@@ -1311,7 +1320,6 @@ export default function PreliminaresScreen() {
     if (datosRenglones.length === 0) {
       throw new Error('No se encontraron renglones válidos en el archivo Excel.');
     }
-    console.log('datosRenglones', datosRenglones);
 
     const obraIdFinal = idObra;
     const hoy = new Date();
@@ -1319,7 +1327,24 @@ export default function PreliminaresScreen() {
       hoy.getMonth() + 1
     ).padStart(2, '0')}/${hoy.getFullYear()}`;
 
-    for (const renglon of datosRenglones) {
+    setTotalRenglonesImportar(datosRenglones.length);
+    setImportacionEtapa('Calculando precios e importando renglones...');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    let montoTotalImportado = 0;
+    const actualizarCada = Math.max(1, Math.ceil(datosRenglones.length / 100));
+    for (let index = 0; index < datosRenglones.length; index += 1) {
+      const renglon = datosRenglones[index];
+      const conMateriales = Number(renglon.cm) === 1 ? 1 : 0;
+      const precioCalculado = await calcularPrecioUnitarioParaObra(
+        db,
+        obraIdFinal,
+        renglon.IDRVariante,
+        renglon.IDRecurso,
+        conMateriales
+      );
+      montoTotalImportado += renglon.cantidad * precioCalculado;
+
       await agregarRCalObra(
         db,
         obraIdFinal,
@@ -1327,19 +1352,25 @@ export default function PreliminaresScreen() {
         objetodeobraIdFinal,
         renglon.IDRVariante,
         renglon.cantidad,
-        renglon.precio,
-        renglon.precio,
+        precioCalculado,
+        precioCalculado,
         `Renglón Importado el ${fecha} ${
           renglon.IDRecurso ? ', con el Suministro ' + renglon.descripcion : ''
         }`,
         renglon.IDRecurso,
         renglon.um || 'u',
         renglon.descripcion,
-        renglon.cm
+        conMateriales
       );
+
+      const completados = index + 1;
+      if (completados % actualizarCada === 0 || completados === datosRenglones.length) {
+        setRenglonesImportados(completados);
+      }
     }
 
     if (obraIdFinal) {
+      setImportacionEtapa('Actualizando los totales de la obra...');
       setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
       await actualizarPrecioObra(db, obraIdFinal);
     }
@@ -1362,6 +1393,7 @@ export default function PreliminaresScreen() {
     Alert.alert('Error de Importación', detalle);
   } finally {
     setImportando(false);
+    setImportacionEtapa('');
     setObjetoImportando(null);
   }
 };
@@ -1482,7 +1514,6 @@ export default function PreliminaresScreen() {
     if (datosRenglones.length === 0) {
       throw new Error('No se encontraron renglones válidos en el archivo Excel.');
     }
-    console.log('datosRenglones', datosRenglones);
 
     const obraIdFinal = idObra;
     const hoy = new Date();
@@ -1803,8 +1834,20 @@ export default function PreliminaresScreen() {
                         </View>
                       </View>
                       {item.conMateriales ? (
-                      <View style={styles.conMaterialesBadge}>
-                        <Text style={styles.conMaterialesBadgeText}>cM</Text>
+                      <View
+                        style={[
+                          styles.conMaterialesBadge,
+                          styles.conMaterialesBadgeReducido,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.conMaterialesBadgeText,
+                            styles.conMaterialesBadgeTextReducido,
+                          ]}
+                        >
+                          cM
+                        </Text>
                       </View>
                       )
                     :
@@ -2032,6 +2075,49 @@ export default function PreliminaresScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={importando}
+        transparent
+        animationType="fade"
+        onRequestClose={() =>
+          Alert.alert('Importación en curso', 'Espera a que termine el proceso.')
+        }
+      >
+        <View style={styles.importProgressOverlay}>
+          <View style={styles.importProgressContainer}>
+            <ActivityIndicator size="large" color="#4b86b4" />
+            <Text style={styles.importProgressTitle}>
+              Importando Listado de cantidades
+            </Text>
+            <Text style={styles.importProgressMessage}>
+              {importacionEtapa || 'Preparando la importación...'}
+            </Text>
+            {totalRenglonesImportar > 0 && (
+              <>
+                <View style={styles.importProgressTrack}>
+                  <View
+                    style={[
+                      styles.importProgressFill,
+                      {
+                        width: `${
+                          (renglonesImportados / totalRenglonesImportar) * 100
+                        }%`,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.importProgressCount}>
+                  {renglonesImportados} de {totalRenglonesImportar} renglones
+                </Text>
+              </>
+            )}
+            <Text style={styles.importProgressHint}>
+              Puede tardar un momento si el archivo es grande.
+            </Text>
           </View>
         </View>
       </Modal>
@@ -2936,13 +3022,22 @@ const styles = StyleSheet.create({
     top: 3,
     right: 4,
     zIndex: 1,
-    borderRadius: 30,
+    borderRadius: 5,
     padding: 2,
     backgroundColor: '#2173468f',
   },
   conMaterialesBadgeText: {
     color: '#fff',
     fontWeight: 'bold',
+  },
+  conMaterialesBadgeReducido: {
+    top: 2,
+    right: 3,
+    padding: 1,
+  },
+  conMaterialesBadgeTextReducido: {
+    fontSize: 9,
+    lineHeight: 11,
   },
   assignedHierarchy: {
     flex: 1,
@@ -3045,6 +3140,59 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderRadius: 10,
     padding: 20,
+  },
+  importProgressOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    paddingHorizontal: 20,
+  },
+  importProgressContainer: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 24,
+  },
+  importProgressTitle: {
+    marginTop: 14,
+    color: '#192f6a',
+    fontSize: 18,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  importProgressMessage: {
+    marginTop: 8,
+    color: '#475467',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  importProgressTrack: {
+    width: '100%',
+    height: 8,
+    marginTop: 16,
+    overflow: 'hidden',
+    borderRadius: 4,
+    backgroundColor: '#e4e7ec',
+  },
+  importProgressFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: '#4b86b4',
+  },
+  importProgressCount: {
+    marginTop: 8,
+    color: '#475467',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  importProgressHint: {
+    marginTop: 14,
+    color: '#667085',
+    fontSize: 12,
+    textAlign: 'center',
   },
   importModalTitle: {
     fontSize: 18,
