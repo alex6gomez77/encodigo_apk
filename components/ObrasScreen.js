@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect,  useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
+  ActivityIndicator,
   View, ScrollView, StyleSheet,
   TouchableOpacity, Pressable
 } from 'react-native';
@@ -30,7 +31,20 @@ import Docxtemplater from 'docxtemplater';
 
 import CryptoJS from 'crypto-js';
 import { Buffer } from 'buffer';
-import { actualizarFiltro, actualizarPrecioObra, contarObrasFiltradas, eliminarFiltro, establecerObraActiva, insertarDetallesPartidaPlantilla, obtenerObras, obtenerObrasFiltradas, obtenerRenglonesAsignados } from '../db/database';
+import {
+  actualizarFiltro,
+  actualizarImportesMOPartidaDetalles,
+  actualizarPrecioObra,
+  contarObrasFiltradas,
+  eliminarFiltro,
+  establecerObraActiva,
+  insertarDetallesPartidaPlantilla,
+  obtenerIncrementoPerfilSalarial,
+  obtenerObras,
+  obtenerObrasFiltradas,
+  obtenerRenglonesAsignados,
+  recalcularListadoCantidadesParaObra,
+} from '../db/database';
 global.Buffer = global.Buffer || Buffer;
 
 
@@ -70,6 +84,10 @@ export default function ObrasScreen() {
   const [exportacionMensaje, setExportacionMensaje] = useState('');
   const [exportacionError, setExportacionError] = useState('');
   const [exportacionVisible, setExportacionVisible] = useState(false);
+  const [recalculandoPerfil, setRecalculandoPerfil] = useState(false);
+  const [recalculoEtapa, setRecalculoEtapa] = useState('');
+  const [renglonesRecalculados, setRenglonesRecalculados] = useState(0);
+  const [totalRenglonesRecalcular, setTotalRenglonesRecalcular] = useState(0);
 
   const cargarInicial = useCallback(async (estaActiva = () => true) => {
     try {
@@ -433,7 +451,13 @@ export default function ObrasScreen() {
       osde,
     ];
     if (valoresNumericos.some((valor) => valor === null)) return;
-    
+    const perfilSalarialId = formData.perfilsalarial_id
+      ? Number(formData.perfilsalarial_id)
+      : null;
+    if (perfilSalarialId !== null && !Number.isSafeInteger(perfilSalarialId)) {
+      Alert.alert('Validación', 'Seleccione un perfil salarial válido.');
+      return;
+    }
 
     try {
       const parametros = [
@@ -443,21 +467,134 @@ export default function ObrasScreen() {
         formData.observaciones.trim(),
         'ax6',
         ...valoresNumericos,
-        formData.perfilsalarial_id ? Number(formData.perfilsalarial_id) : null,
+        perfilSalarialId,
       ];
   
       if (editarId != null) {
-        await db.runAsync(
-          `UPDATE obras SET
-             codigo = ?, obra = ?, cliente_id = ?,observaciones = ?, autor = ?, p100utilidades = ?, p100impuestos = ?,
+        const obraAntes = await db.getFirstAsync(
+          'SELECT perfilsalarial_id FROM obras WHERE id = ?',
+          editarId
+        );
+        if (!obraAntes) {
+          throw new Error(`No se encontró la obra ${editarId}.`);
+        }
+
+        let perfilSalarialCambio =
+          String(obraAntes.perfilsalarial_id ?? '') !==
+          String(perfilSalarialId ?? '');
+        let recalculoVisible = perfilSalarialCambio;
+        if (perfilSalarialCambio) {
+          setRecalculandoPerfil(true);
+          setRecalculoEtapa('Preparando el recálculo del perfil salarial...');
+          setRenglonesRecalculados(0);
+          setTotalRenglonesRecalcular(0);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+
+        await db.withTransactionAsync(async () => {
+          const obraActual = await db.getFirstAsync(
+            'SELECT perfilsalarial_id FROM obras WHERE id = ?',
+            editarId
+          );
+          if (!obraActual) {
+            throw new Error(`No se encontró la obra ${editarId}.`);
+          }
+
+          perfilSalarialCambio =
+            String(obraActual.perfilsalarial_id ?? '') !==
+            String(perfilSalarialId ?? '');
+          let factorImporteMO = 1;
+          if (perfilSalarialCambio) {
+            if (!recalculoVisible) {
+              setRecalculandoPerfil(true);
+              recalculoVisible = true;
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            const incrementoAnterior = await obtenerIncrementoPerfilSalarial(
+              db,
+              obraActual.perfilsalarial_id
+            );
+            const incrementoNuevo = await obtenerIncrementoPerfilSalarial(
+              db,
+              perfilSalarialId
+            );
+            if (incrementoAnterior === 0 && incrementoNuevo !== 0) {
+              throw new Error(
+                'No se pueden recalcular los importes MO porque el incremento salarial anterior es cero.'
+              );
+            }
+            factorImporteMO =
+              incrementoAnterior === 0
+                ? 1
+                : incrementoNuevo / incrementoAnterior;
+          }
+
+          await db.runAsync(
+            `UPDATE obras SET
+               codigo = ?, obra = ?, cliente_id = ?,observaciones = ?, autor = ?, p100utilidades = ?, p100impuestos = ?,
                p100vacaciones = ?, p100contribuciones = ?, p100gastos = ?,
                p100gastosgeneralesadministracion = ?, p100impuestosft = ?, p100osde = ?,
                perfilsalarial_id = ?
-           WHERE id = ?`,
-          ...parametros,
-          editarId
-        );
-        await actualizarPrecioObra(db, editarId); 
+             WHERE id = ?`,
+            ...parametros,
+            editarId
+          );
+
+          if (perfilSalarialCambio) {
+            const informarAvance = async (etapa, completados, total) => {
+              const intervalo = Math.max(1, Math.ceil(total / 100));
+              if (
+                completados === 1 ||
+                completados % intervalo === 0 ||
+                completados === total
+              ) {
+                setRecalculoEtapa(etapa);
+                setRenglonesRecalculados(completados);
+                setTotalRenglonesRecalcular(total);
+                await new Promise((resolve) => setTimeout(resolve, 0));
+              }
+            };
+
+            setRecalculoEtapa('Recalculando el Listado de cantidades...');
+            setRenglonesRecalculados(0);
+            setTotalRenglonesRecalcular(0);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            await recalcularListadoCantidadesParaObra(
+              db,
+              editarId,
+              (completados, total) =>
+                informarAvance(
+                  'Recalculando el Listado de cantidades...',
+                  completados,
+                  total
+                )
+            );
+
+            setRecalculoEtapa('Actualizando los importes MO de las partidas...');
+            setRenglonesRecalculados(0);
+            setTotalRenglonesRecalcular(0);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            await actualizarImportesMOPartidaDetalles(
+              db,
+              editarId,
+              factorImporteMO,
+              (completados, total) =>
+                informarAvance(
+                  'Actualizando los importes MO de las partidas...',
+                  completados,
+                  total
+                )
+            );
+          } else {
+            await actualizarPrecioObra(db, editarId);
+          }
+        });
+
+        setModalVisible(false);
+        setEditarId(null);
+        resetForm();
+        await cargarInicial();
+        setRecalculandoPerfil(false);
         Alert.alert('Éxito', 'Obra actualizada correctamente.');
       } else {
         let obraId;
@@ -492,6 +629,11 @@ export default function ObrasScreen() {
     } catch (error) {
       const detalle = error instanceof Error ? error.message : String(error);
       Alert.alert('Error', `No se pudo guardar la obra. ${detalle}`);
+    } finally {
+      setRecalculandoPerfil(false);
+      setRecalculoEtapa('');
+      setRenglonesRecalculados(0);
+      setTotalRenglonesRecalcular(0);
     }
   }
 
@@ -2119,6 +2261,50 @@ const exportarListado = async (destino) => {
       </Modal>
 
       <Modal
+        visible={recalculandoPerfil}
+        transparent
+        animationType="fade"
+        onRequestClose={() =>
+          Alert.alert(
+            'Actualización en curso',
+            'Espera a que termine el recálculo del perfil salarial.'
+          )
+        }
+      >
+        <View style={styles.recalculoOverlay}>
+          <View style={styles.recalculoContainer}>
+            <ActivityIndicator size="large" color="#4b86b4" />
+            <Text style={styles.recalculoTitle}>
+              Actualizando el perfil salarial
+            </Text>
+            <Text style={styles.recalculoMessage}>{recalculoEtapa}</Text>
+            {totalRenglonesRecalcular > 0 && (
+              <>
+                <View style={styles.recalculoProgressTrack}>
+                  <View
+                    style={[
+                      styles.recalculoProgressFill,
+                      {
+                        width: `${
+                          (renglonesRecalculados / totalRenglonesRecalcular) * 100
+                        }%`,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.recalculoCount}>
+                  {renglonesRecalculados} de {totalRenglonesRecalcular}
+                </Text>
+              </>
+            )}
+            <Text style={styles.recalculoHint}>
+              Puede tardar un momento si el listado es grande.
+            </Text>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
         visible={duplicarModalVisible}
         animationType="slide"
         transparent={false}
@@ -2240,6 +2426,57 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
     marginBottom: 4,
+  },
+  recalculoOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  recalculoContainer: {
+    width: '100%',
+    maxWidth: 380,
+    alignItems: 'center',
+    padding: 22,
+    borderRadius: 12,
+    backgroundColor: '#fff',
+  },
+  recalculoTitle: {
+    marginTop: 16,
+    color: '#192f6a',
+    fontSize: 18,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  recalculoMessage: {
+    marginTop: 8,
+    color: '#344054',
+    textAlign: 'center',
+  },
+  recalculoProgressTrack: {
+    width: '100%',
+    height: 8,
+    marginTop: 16,
+    overflow: 'hidden',
+    borderRadius: 4,
+    backgroundColor: '#e4e7ec',
+  },
+  recalculoProgressFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: '#4b86b4',
+  },
+  recalculoCount: {
+    marginTop: 6,
+    color: '#475467',
+    fontSize: 12,
+  },
+  recalculoHint: {
+    marginTop: 14,
+    color: '#667085',
+    fontSize: 12,
+    textAlign: 'center',
   },
   modalFiltroOverlay: {
     flex: 1,

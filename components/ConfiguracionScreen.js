@@ -72,7 +72,7 @@ export default function ConfiguracionScreen() {
         <View style={styles.intro}>
           <Text style={styles.introTitle}>Todo en un mismo lugar</Text>
           <Text style={styles.introDescription}>
-            Administra catálogos y preferencias de la aplicación.
+            Administración de catálogos y preferencias de la aplicación.
           </Text>
         </View>
 
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     width: '48%',
     minHeight: 142,
     justifyContent: 'space-between',
-    padding: 15,
+    padding: 16,
     marginBottom: 12,
     backgroundColor: '#ffffff',
     borderWidth: 1,

@@ -747,17 +747,23 @@ export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0
     db,
     obraId,
     IDRVariante,
-    IDRecurso
+    IDRecurso,
+    incrementoAplicado
   ) => {
-    const perfil = await db.getFirstAsync(
-      `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento
-       FROM obras
-       LEFT JOIN perfilsalarial
-         ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
-       WHERE obras.id = ?`,
-      obraId
-    );
-    const incremento = Number(perfil?.Incremento ?? 1);
+    let incremento;
+    if (incrementoAplicado === undefined) {
+      const perfil = await db.getFirstAsync(
+        `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento
+         FROM obras
+         LEFT JOIN perfilsalarial
+           ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+         WHERE obras.id = ?`,
+        obraId
+      );
+      incremento = Number(perfil?.Incremento ?? 1);
+    } else {
+      incremento = Number(incrementoAplicado);
+    }
     if (!Number.isFinite(incremento)) {
       throw new Error(`El incremento salarial de la obra ${obraId} no es válido.`);
     }
@@ -885,6 +891,373 @@ export const calcularPrecioUnitarioParaObra = async (
   return precio;
 };
 
+export const obtenerIncrementoPerfilSalarial = async (db, perfilId) => {
+  if (perfilId == null || String(perfilId).trim() === '') return 1;
+
+  const perfil = await db.getFirstAsync(
+    'SELECT Incremento FROM perfilsalarial WHERE IDPerfilSalarial = ?',
+    Number(perfilId)
+  );
+  if (!perfil) {
+    throw new Error(`No se encontró el perfil salarial ${perfilId}.`);
+  }
+
+  const incremento = Number(perfil.Incremento ?? 1);
+  if (!Number.isFinite(incremento)) {
+    throw new Error(`El incremento del perfil salarial ${perfilId} no es válido.`);
+  }
+  return incremento;
+};
+
+export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
+  const perfilObra = await db.getFirstAsync(
+    `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento
+     FROM obras
+     LEFT JOIN perfilsalarial
+       ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+     WHERE obras.id = ?`,
+    obraId
+  );
+  if (!perfilObra) {
+    throw new Error(`No se encontró la obra ${obraId} para actualizar sus partidas.`);
+  }
+
+  const incremento = Number(perfilObra.Incremento ?? 1);
+  if (!Number.isFinite(incremento)) {
+    throw new Error(`El incremento salarial de la obra ${obraId} no es válido.`);
+  }
+
+  const costos = await db.getFirstAsync(
+    `SELECT
+       COALESCE(SUM(
+         CASE WHEN COALESCE(cm, 0) = 1
+           THEN COALESCE(CDMateriales, 0) * COALESCE(cantidad, 0)
+           ELSE 0
+         END
+       ), 0) AS importeMateriales,
+       COALESCE(SUM(COALESCE(CDManoObra, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeManoObra,
+       COALESCE(SUM(COALESCE(CDUsoEquipos, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeEquipos
+     FROM listadodecantidades
+     WHERE obra_id = ?`,
+    obraId
+  );
+
+  const importesPorFila = new Map([
+    ['1.1', Number(costos?.importeMateriales ?? 0)],
+    ['2.1', Number(costos?.importeManoObra ?? 0) * incremento],
+    ['3.1', Number(costos?.importeEquipos ?? 0)],
+  ]);
+  for (const [fila, importe] of importesPorFila) {
+    if (!Number.isFinite(importe)) {
+      throw new Error(`No se pudo calcular un importe válido para la fila ${fila}.`);
+    }
+  }
+
+  const filas = await db.getAllAsync(
+    `SELECT rowid AS detalleId, IDPresupuesto, Fila, Importe
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     ORDER BY IDPresupuesto, Fila`,
+    obraId
+  );
+  const presupuestos = new Map();
+  for (const fila of filas) {
+    const presupuestoId = String(fila.IDPresupuesto);
+    if (!presupuestos.has(presupuestoId)) presupuestos.set(presupuestoId, []);
+    presupuestos.get(presupuestoId).push(fila);
+  }
+
+  const leerImporte = (fila) => {
+    const valor = String(fila.Importe ?? '').trim();
+    if (!valor || valor.toUpperCase() === 'NULL') return null;
+    const importe = Number(valor.replace(',', '.'));
+    if (!Number.isFinite(importe)) {
+      throw new Error(
+        `El importe de la fila ${fila.Fila} no es numérico y no puede actualizarse.`
+      );
+    }
+    return importe;
+  };
+
+  for (const filasPresupuesto of presupuestos.values()) {
+    const filasPorNumero = new Map(
+      filasPresupuesto.map((fila) => [String(fila.Fila ?? '').trim(), fila])
+    );
+    const padres = new Set();
+
+    for (const [numeroFila, importe] of importesPorFila) {
+      const detalle = filasPorNumero.get(numeroFila);
+      if (detalle) {
+        const resultado = await db.runAsync(
+          `UPDATE partidaDetalles
+           SET Importe = ?
+           WHERE rowid = ? AND IDObra = ? AND IDPresupuesto = ?`,
+          importe.toFixed(2),
+          detalle.detalleId,
+          obraId,
+          detalle.IDPresupuesto
+        );
+        if (resultado.changes !== 1) {
+          throw new Error(`No se pudo actualizar el importe de la fila ${numeroFila}.`);
+        }
+        detalle.Importe = importe.toFixed(2);
+      }
+
+      let filaActual = numeroFila;
+      let separador = filaActual.lastIndexOf('.');
+      while (separador > 0) {
+        filaActual = filaActual.slice(0, separador);
+        if (filasPorNumero.has(filaActual)) padres.add(filaActual);
+        separador = filaActual.lastIndexOf('.');
+      }
+    }
+
+    const padresOrdenados = [...padres].sort(
+      (a, b) => b.split('.').length - a.split('.').length
+    );
+    for (const filaPadre of padresOrdenados) {
+      const hijos = filasPresupuesto.filter((fila) => {
+        const numeroFila = String(fila.Fila ?? '').trim();
+        const separador = numeroFila.lastIndexOf('.');
+        return separador > 0 && numeroFila.slice(0, separador) === filaPadre;
+      });
+      if (hijos.length === 0) continue;
+
+      let total = 0;
+      let tieneImportes = false;
+      for (const hijo of hijos) {
+        const importe = leerImporte(hijo);
+        if (importe === null) continue;
+        total += importe;
+        tieneImportes = true;
+      }
+
+      const importeActualizado = tieneImportes ? total.toFixed(2) : 'NULL';
+      const detallePadre = filasPorNumero.get(filaPadre);
+      const resultado = await db.runAsync(
+        `UPDATE partidaDetalles
+         SET Importe = ?
+         WHERE rowid = ? AND IDObra = ? AND IDPresupuesto = ?`,
+        importeActualizado,
+        detallePadre.detalleId,
+        obraId,
+        detallePadre.IDPresupuesto
+      );
+      if (resultado.changes !== 1) {
+        throw new Error(`No se pudo recalcular el importe de la fila ${filaPadre}.`);
+      }
+      detallePadre.Importe = importeActualizado;
+    }
+  }
+
+  return {
+    importeMateriales: importesPorFila.get('1.1'),
+    importeManoObra: importesPorFila.get('2.1'),
+    importeEquipos: importesPorFila.get('3.1'),
+  };
+};
+
+export const recalcularListadoCantidadesParaObra = async (
+  db,
+  obraId,
+  onProgress
+) => {
+  const perfilObra = await db.getFirstAsync(
+    `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento
+     FROM obras
+     LEFT JOIN perfilsalarial
+       ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+     WHERE obras.id = ?`,
+    obraId
+  );
+  if (!perfilObra) {
+    throw new Error(`No se encontró la obra ${obraId} para recalcular sus cantidades.`);
+  }
+  const incremento = Number(perfilObra.Incremento ?? 1);
+  if (!Number.isFinite(incremento)) {
+    throw new Error(`El incremento salarial de la obra ${obraId} no es válido.`);
+  }
+
+  const renglones = await db.getAllAsync(
+    `SELECT id, IDRVariante, IDRecurso, cantidad, precioRecurso, cm
+     FROM listadodecantidades
+     WHERE obra_id = ?
+     ORDER BY id`,
+    obraId
+  );
+  let precioTotalObra = 0;
+
+  for (let index = 0; index < renglones.length; index += 1) {
+    const renglon = renglones[index];
+    const costos = await obtenerCostosDirectosParaAsignacion(
+      db,
+      obraId,
+      renglon.IDRVariante,
+      renglon.IDRecurso,
+      incremento
+    );
+    const precio =
+      costos.CDMOEquipos +
+      (Number(renglon.cm) === 1 ? costos.CDMateriales : 0);
+    const cantidad = Number(renglon.cantidad ?? 0);
+    if (!Number.isFinite(precio) || !Number.isFinite(cantidad)) {
+      throw new Error(
+        `No se pudo recalcular el renglón ${renglon.id} de la obra ${obraId}.`
+      );
+    }
+
+    const precioRecurso = renglon.IDRecurso ? precio : renglon.precioRecurso;
+    const resultado = await db.runAsync(
+      `UPDATE listadodecantidades
+       SET precio = ?, precioRecurso = ?, CDMateriales = ?, CDManoObra = ?,
+           CDUsoEquipos = ?, CDMOEquipos = ?, peso = ?
+       WHERE id = ? AND obra_id = ?`,
+      precio,
+      precioRecurso,
+      costos.CDMateriales,
+      costos.CDManoObra,
+      costos.CDUsoEquipos,
+      costos.CDMOEquipos,
+      costos.peso,
+      renglon.id,
+      obraId
+    );
+    if (resultado.changes !== 1) {
+      throw new Error(`No se actualizó el renglón ${renglon.id} de la obra ${obraId}.`);
+    }
+
+    precioTotalObra += cantidad * precio;
+    if (typeof onProgress === 'function') {
+      await onProgress(index + 1, renglones.length);
+    }
+  }
+
+  await db.runAsync(
+    'UPDATE obras SET precio = ? WHERE id = ?',
+    precioTotalObra,
+    obraId
+  );
+  await actualizarImportesPartidasDesdeListado(db, obraId);
+  return { totalRenglones: renglones.length, precioTotalObra };
+};
+
+export const actualizarImportesMOPartidaDetalles = async (
+  db,
+  obraId,
+  factor,
+  onProgress
+) => {
+  if (!Number.isFinite(factor)) {
+    throw new Error('No se pudo determinar el factor para actualizar ImporteMO.');
+  }
+
+  const filas = await db.getAllAsync(
+    `SELECT rowid AS detalleId, IDObra, IDPresupuesto, Fila, ImporteMO
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     ORDER BY IDPresupuesto, Fila`,
+    obraId
+  );
+  const presupuestos = new Map();
+  for (const fila of filas) {
+    const presupuestoId = String(fila.IDPresupuesto);
+    if (!presupuestos.has(presupuestoId)) presupuestos.set(presupuestoId, []);
+    presupuestos.get(presupuestoId).push(fila);
+  }
+
+  const leerImporteMO = (fila) => {
+    const valor = String(fila.ImporteMO ?? '').trim();
+    if (!valor || valor.toUpperCase() === 'NULL') return null;
+    const importe = Number(valor.replace(',', '.'));
+    if (!Number.isFinite(importe)) {
+      throw new Error(
+        `El ImporteMO de la fila ${fila.Fila} no es numérico y no puede actualizarse.`
+      );
+    }
+    return importe;
+  };
+
+  let completados = 0;
+  for (const filasPresupuesto of presupuestos.values()) {
+    const filasPorNumero = new Map(
+      filasPresupuesto.map((fila) => [String(fila.Fila ?? '').trim(), fila])
+    );
+    const hijosPorPadre = new Map();
+    for (const fila of filasPresupuesto) {
+      const numeroFila = String(fila.Fila ?? '').trim();
+      const ultimoPunto = numeroFila.lastIndexOf('.');
+      if (ultimoPunto <= 0) continue;
+
+      const filaPadre = filasPorNumero.get(numeroFila.slice(0, ultimoPunto));
+      if (!filaPadre) continue;
+      if (!hijosPorPadre.has(filaPadre.detalleId)) {
+        hijosPorPadre.set(filaPadre.detalleId, []);
+      }
+      hijosPorPadre.get(filaPadre.detalleId).push(fila);
+    }
+
+    const actualizarFila = async (fila, valor) => {
+      const resultado = await db.runAsync(
+        `UPDATE partidaDetalles
+         SET ImporteMO = ?
+         WHERE rowid = ? AND IDObra = ? AND IDPresupuesto = ?`,
+        valor,
+        fila.detalleId,
+        fila.IDObra ?? obraId,
+        fila.IDPresupuesto
+      );
+      if (resultado.changes !== 1) {
+        throw new Error(`No se pudo actualizar ImporteMO en la fila ${fila.Fila}.`);
+      }
+      fila.ImporteMO = valor;
+      completados += 1;
+      if (typeof onProgress === 'function') {
+        await onProgress(completados, filas.length);
+      }
+    };
+
+    for (const fila of filasPresupuesto) {
+      if (hijosPorPadre.has(fila.detalleId)) continue;
+      const importe = leerImporteMO(fila);
+      if (importe === null) {
+        completados += 1;
+        if (typeof onProgress === 'function') {
+          await onProgress(completados, filas.length);
+        }
+        continue;
+      }
+      const importeActualizado = importe * factor;
+      if (!Number.isFinite(importeActualizado)) {
+        throw new Error(`El nuevo ImporteMO de la fila ${fila.Fila} no es válido.`);
+      }
+      await actualizarFila(fila, importeActualizado.toFixed(2));
+    }
+
+    const filasPadre = filasPresupuesto
+      .filter((fila) => hijosPorPadre.has(fila.detalleId))
+      .sort(
+        (a, b) =>
+          String(b.Fila ?? '').split('.').length -
+          String(a.Fila ?? '').split('.').length
+      );
+    for (const filaPadre of filasPadre) {
+      let total = 0;
+      let tieneImportes = false;
+      for (const hijo of hijosPorPadre.get(filaPadre.detalleId)) {
+        const importe = leerImporteMO(hijo);
+        if (importe === null) continue;
+        total += importe;
+        tieneImportes = true;
+      }
+      await actualizarFila(filaPadre, tieneImportes ? total.toFixed(2) : 'NULL');
+    }
+  }
+
+  return filas.length;
+};
+
 export const agregarRCalObra = async (
   db,
   obra_id,
@@ -899,7 +1272,8 @@ export const agregarRCalObra = async (
   um, 
   descripcion,
   conMateriales,
-  orden = null
+  orden = null,
+  sincronizarPartidas = true
 ) => {
   // Si no se proporciona orden, calcular el siguiente disponible
   if (orden === null) {
@@ -917,7 +1291,7 @@ export const agregarRCalObra = async (
     IDRecurso
   );
 
-  return db.runAsync(
+  const resultado = await db.runAsync(
     `INSERT INTO listadodecantidades
       (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso,
        observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden,
@@ -942,6 +1316,10 @@ export const agregarRCalObra = async (
     costosDirectos.CDMOEquipos,
     costosDirectos.peso
   );
+  if (sincronizarPartidas) {
+    await actualizarImportesPartidasDesdeListado(db, obra_id);
+  }
+  return resultado;
 }
 
 export const obtenerRenglonesAsignados = (db, obraId) => {
@@ -1036,22 +1414,26 @@ export const obtenerRenglonAsignadoAlLCPorId = (db, asignacionId) => {
   );
 };
 
-export const eliminarObjetosDeLaObra = (db, obraId, objetoDeObraId) => {
-  return db.runAsync(
+export const eliminarObjetosDeLaObra = async (db, obraId, objetoDeObraId) => {
+  const resultado = await db.runAsync(
     `DELETE FROM listadodecantidades
      WHERE obra_id = ? AND objetodeobra_id = ?`,
     obraId,
     objetoDeObraId
   );
+  await actualizarImportesPartidasDesdeListado(db, obraId);
+  return resultado;
 };
 
-export const eliminarRenglonAsignado = (db, obraId, asignacionId) => {
-  return db.runAsync(
+export const eliminarRenglonAsignado = async (db, obraId, asignacionId) => {
+  const resultado = await db.runAsync(
     `DELETE FROM listadodecantidades
      WHERE obra_id = ? AND id = ?`,
     obraId,
     asignacionId
   );
+  await actualizarImportesPartidasDesdeListado(db, obraId);
+  return resultado;
 };
 
 // Función para actualizar el orden de un renglón
@@ -1078,9 +1460,27 @@ export const actualizarRenglonObra = async (
   IDRecurso = null,
   um = null,
   descripcion = null,
-  cm = null
+  cm = null,
+  sincronizarPartidas = true
 ) => {
-  return db.runAsync(
+  const renglonActual = await db.getFirstAsync(
+    `SELECT IDRVariante
+     FROM listadodecantidades
+     WHERE id = ? AND obra_id = ?`,
+    renglonId,
+    obra_id
+  );
+  if (!renglonActual) {
+    throw new Error(`No se encontró el renglón ${renglonId} de la obra ${obra_id}.`);
+  }
+  const costosDirectos = await obtenerCostosDirectosParaAsignacion(
+    db,
+    obra_id,
+    renglonActual.IDRVariante,
+    IDRecurso
+  );
+
+  const resultado = await db.runAsync(
     `UPDATE listadodecantidades
      SET obra_id = ?,
          objetodeobra_id = ?,
@@ -1092,10 +1492,38 @@ export const actualizarRenglonObra = async (
          IDRecurso = ?,
          um = ?,
          descripcion = ?,
-         cm = ?
+         cm = ?,
+         CDMateriales = ?,
+         CDManoObra = ?,
+         CDUsoEquipos = ?,
+         CDMOEquipos = ?,
+         peso = ?
      WHERE id = ?`,
-    [obra_id, objetodeobra_id, IDSubEtapa, cantidad, precio, precioRecurso, observaciones, IDRecurso, um, descripcion, cm, renglonId]
+    obra_id,
+    objetodeobra_id,
+    IDSubEtapa,
+    cantidad,
+    precio,
+    precioRecurso,
+    observaciones,
+    IDRecurso,
+    um,
+    descripcion,
+    cm,
+    costosDirectos.CDMateriales,
+    costosDirectos.CDManoObra,
+    costosDirectos.CDUsoEquipos,
+    costosDirectos.CDMOEquipos,
+    costosDirectos.peso,
+    renglonId
   );
+  if (resultado.changes !== 1) {
+    throw new Error(`No se pudo actualizar el renglón ${renglonId} de la obra ${obra_id}.`);
+  }
+  if (sincronizarPartidas) {
+    await actualizarImportesPartidasDesdeListado(db, obra_id);
+  }
+  return resultado;
 };
 
 // Función para reordenar múltiples renglones de una vez

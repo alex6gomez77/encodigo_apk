@@ -46,7 +46,7 @@
     "expo-system-ui": "~6.0.8",
     "jsrsasign": "^11.1.0",
     "mammoth": "^1.11.0",
-    "nativewind": "^4.1.23",
+    "nativewind": "^4.2.7",
     "pizzip": "^3.2.0",
     "prettier-plugin-tailwindcss": "^0.5.14",
     "react": "19.1.0",

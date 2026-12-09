@@ -74,7 +74,12 @@ const alert = {
         });
       }
 
-      if (tituloNormalizado === 'éxito' || tituloNormalizado === 'obra eliminada') {
+      if (
+        tituloNormalizado === 'éxito' ||
+        tituloNormalizado === 'obra eliminada' ||
+        tituloNormalizado === 'renglón actualizado' ||
+        tituloNormalizado === 'renglón añadido'
+      ) {
         return toast.success(mensajeNormalizado, {
           title: titulo,
           duration: 3500,

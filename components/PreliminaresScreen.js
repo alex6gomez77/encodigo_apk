@@ -47,6 +47,7 @@ import {
   reordenarRenglones,
   actualizarRenglonObra,
   actualizarPrecioObra,
+  actualizarImportesPartidasDesdeListado,
 } from '../db/database.js';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -691,7 +692,8 @@ export default function PreliminaresScreen() {
           renglon.IDRecurso,
           renglon.um,
           renglon.descripcion,
-          0 // Sin Materiales
+          0, // Sin Materiales
+          false
         );
         // Marcar el renglón original como desglozado
         await db.runAsync(
@@ -715,7 +717,8 @@ export default function PreliminaresScreen() {
               rec.UM,
               rec.Recurso,
               '1', // conMateriales
-              null // orden se calculará abajo
+              null, // orden se calculará abajo
+              false
             );
             // Obtener el ID del hijo recién creado (último insertado)
             const hijo = await db.getFirstAsync(
@@ -751,7 +754,7 @@ export default function PreliminaresScreen() {
             [nuevoOrden, r.id]
           );
         }
-        
+        await actualizarImportesPartidasDesdeListado(db, renglon.obra_id);
         cargarInicial();
 
        Alert.alert(
@@ -1360,7 +1363,9 @@ export default function PreliminaresScreen() {
         renglon.IDRecurso,
         renglon.um || 'u',
         renglon.descripcion,
-        conMateriales
+        conMateriales,
+        null,
+        false
       );
 
       const completados = index + 1;
@@ -1373,6 +1378,7 @@ export default function PreliminaresScreen() {
       setImportacionEtapa('Actualizando los totales de la obra...');
       setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
       await actualizarPrecioObra(db, obraIdFinal);
+      await actualizarImportesPartidasDesdeListado(db, obraIdFinal);
     }
 
     // ✅ MOSTRAMOS LA VENTANA EMERGENTE CON EL RESUMEN
@@ -1532,13 +1538,16 @@ export default function PreliminaresScreen() {
         renglon.IDRecurso,
         renglon.um || 'u',
         renglon.descripcion,
-        renglon.cm
+        renglon.cm,
+        null,
+        false
       );
     }
 
     if (obraIdFinal) {
       setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
       await actualizarPrecioObra(db, obraIdFinal);
+      await actualizarImportesPartidasDesdeListado(db, obraIdFinal);
     }
 
     // ✅ MOSTRAMOS LA VENTANA EMERGENTE CON EL RESUMEN
