@@ -13,7 +13,7 @@ import ScreenHeader from './ScreenHeader';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { obtenerSubCapitulosFiltrados, contarSubCapitulosFiltrados, actualizarFiltro } from '../db/database.js';
+import { obtenerSubCapitulosFiltrados, contarSubCapitulosFiltrados, actualizarFiltro, eliminarFiltro } from '../db/database.js';
 import { usePersistentListSearch } from '../utils/usePersistentListSearch';
 
 
@@ -28,6 +28,8 @@ export default function SubCapitulosScreen() {
   const [offset, setOffset] = useState(0);
   const [hayMas, setHayMas] = useState(true);
   const [todos, setTodos] = useState(0);
+  const [cadenafiltro, setCadenafiltro] = useState([]);
+  const [filtroVisible, setFiltroVisible] = useState(false);
   const cargandoRef = useRef(false);
   const consultaRef = useRef(0);
   const { busqueda, cambiarBusqueda, busquedaCargada } = usePersistentListSearch(
@@ -39,9 +41,13 @@ export default function SubCapitulosScreen() {
 
   const cargarInicial = useCallback(async (estaActiva = () => true) => {
     try {
-      const [primeros, total] = await Promise.all([
+      const [primeros, total, elFiltro] = await Promise.all([
         obtenerSubCapitulosFiltrados(db, TABLA_ID, LIMITE, 0, busqueda),
         contarSubCapitulosFiltrados(db, TABLA_ID, busqueda),
+        db.getFirstAsync(
+          'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
+          TABLA_ID
+        ),
       ]);
       if (!estaActiva()) return;
 
@@ -49,6 +55,8 @@ export default function SubCapitulosScreen() {
       setSubCapitulos(primeros);
       setOffset(primeros.length);
       setHayMas(primeros.length < total);
+      setCadenafiltro(elFiltro?.filtro ?? '');
+      setFiltroVisible(Boolean(elFiltro?.valor));
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -101,6 +109,15 @@ export default function SubCapitulosScreen() {
     }
   };
 
+  const eliminarelFiltro = async () => {
+    try {
+      await eliminarFiltro(db, TABLA_ID);
+      await cargarInicial();
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
+      Alert.alert('Error', `No se pudo eliminar el filtro. ${detalle || String(error)}`);
+    }
+  };
 
   return (
     <View style={styles.contentContainer}>
@@ -128,6 +145,23 @@ export default function SubCapitulosScreen() {
           </Pressable>
         )}
       </View>
+      {filtroVisible
+        ?
+          <View style={{justifyContent: 'center', alignItems: 'center'}}>
+            <Text style={commonStyles.headerFiltro}>
+              Filtrados por {cadenafiltro}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Eliminar filtro de subcapítulos"
+              onPress={eliminarelFiltro}
+            >
+              <FontAwesome5 name="trash" size={12} color="red" />
+            </Pressable>
+          </View>
+        :
+          <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Subcapítulos'</Text>
+      }
     <FlatList
       style={{ paddingHorizontal: 5}}
       data={subcapitulos}

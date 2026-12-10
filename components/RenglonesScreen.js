@@ -13,7 +13,7 @@ import ScreenHeader from './ScreenHeader';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { obtenerRenglonesFiltrados, contarRenglonesFiltrados, actualizarFiltro } from '../db/database.js';
+import { obtenerRenglonesFiltrados, contarRenglonesFiltrados, actualizarFiltro, eliminarFiltro } from '../db/database.js';
 import { useSuministroSelection } from '../contexts/SuministroSelectionContext';
 import { usePersistentListSearch } from '../utils/usePersistentListSearch';
 
@@ -29,6 +29,8 @@ export default function RenglonesScreen() {
   const [offset, setOffset] = useState(0);
   const [hayMas, setHayMas] = useState(true);
   const [todos, setTodos] = useState(0);
+  const [cadenafiltro, setCadenafiltro] = useState([]);
+  const [filtroVisible, setFiltroVisible] = useState(false);
   const cargandoRef = useRef(false);
   const consultaRef = useRef(0);
   const { setSelectedSuministro } = useSuministroSelection();
@@ -41,9 +43,13 @@ export default function RenglonesScreen() {
 
   const cargarInicial = useCallback(async (estaActiva = () => true) => {
     try {
-      const [primeros, total] = await Promise.all([
+      const [primeros, total, elFiltro] = await Promise.all([
         obtenerRenglonesFiltrados(db, TABLA_ID, LIMITE, 0, busqueda),
         contarRenglonesFiltrados(db, TABLA_ID, busqueda),
+        db.getFirstAsync(
+          'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
+          TABLA_ID
+        ),
       ]);
       if (!estaActiva()) return;
 
@@ -51,6 +57,8 @@ export default function RenglonesScreen() {
       setRenglones(primeros);
       setOffset(primeros.length);
       setHayMas(primeros.length < total);
+      setCadenafiltro(elFiltro?.filtro ?? '');
+      setFiltroVisible(Boolean(elFiltro?.valor));
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -100,6 +108,16 @@ export default function RenglonesScreen() {
       params: { id: String(item.IDRVariante) },
     });
   }
+
+  const eliminarelFiltro = async () => {
+    try {
+      await eliminarFiltro(db, TABLA_ID);
+      await cargarInicial();
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
+      Alert.alert('Error', `No se pudo eliminar el filtro. ${detalle || String(error)}`);
+    }
+  };
   
   return (
     <View style={styles.contentContainer}>
@@ -131,6 +149,23 @@ export default function RenglonesScreen() {
           </Pressable>
         )}
       </View>
+      {filtroVisible
+        ?
+          <View style={{justifyContent: 'center', alignItems: 'center'}}>
+            <Text style={commonStyles.headerFiltro}>
+              Filtrados por {cadenafiltro}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Eliminar filtro de renglones"
+              onPress={eliminarelFiltro}
+            >
+              <FontAwesome5 name="trash" size={12} color="red" />
+            </Pressable>
+          </View>
+        :
+          <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Renglones Constructivos'</Text>
+      }
       {busquedaCargada && renglones.length === 0 ?
         <View style={{flexDirection: 'column', textAlign: 'center', alignItems: 'center'}}>
            <FontAwesome5 style={{ color: '#192f6a',marginLeft: 15,fontWeight: 'bold', textAlign: 'center'}} name="exclamation-triangle" size={50} color="#192f6a" />

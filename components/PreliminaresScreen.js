@@ -61,7 +61,7 @@ const TABLA_ID = 'RC';
 const LIMITE = 50;
 
 export default function PreliminaresScreen() {
-  const { obraId, refrescar } = useLocalSearchParams();
+  const { obraId } = useLocalSearchParams();
   const db = useSQLiteContext();
   const idObra = Array.isArray(obraId) ? obraId[0] : obraId;
   const router = useRouter();
@@ -102,6 +102,9 @@ export default function PreliminaresScreen() {
   const [renglonesOrdenados, setRenglonesOrdenados] = useState([]);
   const [offset, setOffset] = useState(0);
   const [cargando, setCargando] = useState(false);
+  const [cargandoPreliminares, setCargandoPreliminares] = useState(true);
+  const cargaInicialIdRef = useRef(0);
+  const [objetosColapsados, setObjetosColapsados] = useState(() => new Set());
   const [hayMas, setHayMas] = useState(true);
   const [todos, setTodos] = useState(0);
   const [filtro, setFiltro] = useState('');
@@ -113,6 +116,7 @@ export default function PreliminaresScreen() {
   const { lalicencia, licenciaEstado } = useLicencia();
   const { selectedObjeto, setSelectedObjeto } = useObjetoSelection();
   const [objetoOrigenParaCambio, setObjetoOrigenParaCambio] = useState(null);
+  const cambiandoObjetoRef = useRef(false);
   const [modoReducido, setModoReducido] = useState(false);
 
   const cambiarObjetoDeObra = async (item) => {
@@ -120,6 +124,7 @@ export default function PreliminaresScreen() {
       Alert.alert('Error', 'Este renglón no tiene un objeto de obra asignado.');
       return;
     }
+    setSelectedObjeto(null);
     setObjetoOrigenParaCambio(String(item.objetodeobra_id));
     router.push({ pathname: '/Objetos', params: { seleccion: 'true', origen: 'preliminares' } });
   };
@@ -161,6 +166,25 @@ export default function PreliminaresScreen() {
   const [cantidad, setcantidad] = useState('1');
   const [ordenCambiado, setOrdenCambiado] = useState(false);
   const filtroRef = useRef(null);
+
+  const renglonesVisibles = useMemo(() => {
+    return renglonesAsignados.filter((item, index) => {
+      const objetoId = String(item.objetodeobra_id ?? 'default');
+      const esCabecera = index === 0
+        || String(renglonesAsignados[index - 1].objetodeobra_id ?? 'default') !== objetoId;
+      return esCabecera || !objetosColapsados.has(objetoId);
+    });
+  }, [renglonesAsignados, objetosColapsados]);
+
+  const alternarObjetoColapsado = (objetoId) => {
+    const clave = String(objetoId ?? 'default');
+    setObjetosColapsados((actuales) => {
+      const siguientes = new Set(actuales);
+      if (siguientes.has(clave)) siguientes.delete(clave);
+      else siguientes.add(clave);
+      return siguientes;
+    });
+  };
 
   const handleReordenarRenglones = async (nuevosRenglones) => {
     try {
@@ -206,6 +230,8 @@ export default function PreliminaresScreen() {
 
   const cargarInicial = useCallback(
     async (estaActiva = () => true) => {
+      const cargaId = ++cargaInicialIdRef.current;
+      setCargandoPreliminares(true);
       try {
         const primeros = await obtenerRenglonesFiltrados(db, TABLA_ID, LIMITE, 0);
         
@@ -240,21 +266,19 @@ export default function PreliminaresScreen() {
             `No se pudieron cargar los preliminares. ${detalle || String(error)}`
           );
         }
+      } finally {
+        if (estaActiva() && cargaId === cargaInicialIdRef.current) {
+          setCargandoPreliminares(false);
+        }
       }
     },
     [db, idObra]
   );
 
-  // Refrescar cuando se regresa de ObjetosScreen con refrescar=true
-  useEffect(() => {    
-    if (String(refrescar) === 'true') {
-      cargarInicial();
-    }
-  }, [refrescar, cargarInicial]);
-
   // Cuando se selecciona un objeto de obra desde ObjetosScreen (modo selección)
   useEffect(() => {
-    if (!selectedObjeto || !objetoOrigenParaCambio) return;
+    if (!selectedObjeto || !objetoOrigenParaCambio || cambiandoObjetoRef.current) return;
+    cambiandoObjetoRef.current = true;
 
     const cambiarTodosRCaNuevoObjeto = async () => {
       try {
@@ -284,50 +308,24 @@ export default function PreliminaresScreen() {
         Alert.alert('Error', `No se pudieron cambiar los renglones. ${detalle}`);
         setSelectedObjeto(null);
         setObjetoOrigenParaCambio(null);
+      } finally {
+        cambiandoObjetoRef.current = false;
       }
     };
 
     cambiarTodosRCaNuevoObjeto();
-  }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id, refrescar]);
+  }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id]);
 
   // Siempre recargar al entrar a la pantalla (useFocusEffect)
   useFocusEffect(
     useCallback(() => {
       let estaActiva = true;
-
-      const procesarCambioYRecargar = async () => {
-        // Procesar cambio de objeto pendiente antes de recargar datos
-        if (selectedObjeto && objetoOrigenParaCambio) {
-          const idObra = obra_id ?? laObra?.id;
-          if (idObra) {
-            try {
-              await db.runAsync(
-                'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE obra_id = ? AND objetodeobra_id = ?',
-                selectedObjeto.id,
-                idObra,
-                objetoOrigenParaCambio
-              );
-            } catch (e) {
-              const detalle = e instanceof Error ? e.message : String(e);
-              Alert.alert('Error', `No se pudieron cambiar los renglones. ${detalle}`);
-            }
-          }
-          setSelectedObjeto(null);
-          setObjetoOrigenParaCambio(null);
-        }
-        if (estaActiva) {
-          cargarInicial(() => estaActiva);
-        }
-      };
-
-      // No await aquí: useFocusEffect callback debe ser síncrono.
-      // La función async se ejecuta en segundo plano y usa estaActiva para evitar actualizaciones después del unmount.
-      procesarCambioYRecargar();
+      cargarInicial(() => estaActiva);
 
       return () => {
         estaActiva = false;
       };
-    }, [cargarInicial, selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id])
+    }, [cargarInicial])
   );
 
   const cargarMas = async () => {
@@ -1660,14 +1658,13 @@ export default function PreliminaresScreen() {
 
       <FlatList
         style={{ paddingHorizontal: 5 }}
-        data={renglonesAsignados}
+        data={renglonesVisibles}
         keyExtractor={(item) => String(item.asignacion_id)}
         renderItem={({ item, index }) => (
-            
           <View>
             {(index === 0 ||
-              renglonesAsignados[index - 1].objetodeobra_id !==
-                item.objetodeobra_id) && (
+              String(renglonesVisibles[index - 1].objetodeobra_id ?? 'default') !==
+                String(item.objetodeobra_id ?? 'default')) && (
               <Swipeable
                 renderRightActions={() => (
                   <>
@@ -1713,7 +1710,12 @@ export default function PreliminaresScreen() {
                  </>
                 )}
               >
-                <View style={styles.objetoObraHeader}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${objetosColapsados.has(String(item.objetodeobra_id ?? 'default')) ? 'Expandir' : 'Contraer'} listado de ${item.objetodeobra || 'Por defecto'}`}
+                  onPress={() => alternarObjetoColapsado(item.objetodeobra_id)}
+                  style={styles.objetoObraHeader}
+                >
                   <Text style={styles.objetoObraHeading}>
                     {item.objetodeobra || 'Por defecto'}
                   </Text>
@@ -1725,11 +1727,15 @@ export default function PreliminaresScreen() {
                       ) ?? 0
                     ).toFixed(2)}
                   </Text>
-                  
-                  
-                </View>
+                  <FontAwesome5
+                    name={objetosColapsados.has(String(item.objetodeobra_id ?? 'default')) ? 'chevron-down' : 'chevron-up'}
+                    size={14}
+                    color="#192f6a"
+                  />
+                </Pressable>
               </Swipeable>
             )}
+            {!objetosColapsados.has(String(item.objetodeobra_id ?? 'default')) && (
             <Swipeable
               renderRightActions={() => (
                 <>
@@ -1940,6 +1946,7 @@ export default function PreliminaresScreen() {
                 </View>
               </Pressable>
             </Swipeable>
+            )}
           </View>
         )}
         ListEmptyComponent={
@@ -2084,6 +2091,27 @@ export default function PreliminaresScreen() {
                 </Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={cargandoPreliminares}
+        transparent
+        animationType="fade"
+        onRequestClose={() =>
+          Alert.alert('Carga en curso', 'Espera a que termine la carga de preliminares.')
+        }
+      >
+        <View style={styles.importProgressOverlay}>
+          <View style={styles.importProgressContainer}>
+            <ActivityIndicator size="large" color="#4b86b4" />
+            <Text style={styles.importProgressTitle}>
+              Cargando preliminares
+            </Text>
+            <Text style={styles.importProgressHint}>
+              Puede tardar un momento si el listado es grande.
+            </Text>
           </View>
         </View>
       </Modal>

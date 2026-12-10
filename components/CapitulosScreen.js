@@ -13,7 +13,7 @@ import ScreenHeader from './ScreenHeader';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { obtenerCapitulosFiltrados, contarCapitulosFiltrados, actualizarFiltro } from '../db/database.js';
+import { obtenerCapitulosFiltrados, contarCapitulosFiltrados, actualizarFiltro, eliminarFiltro } from '../db/database.js';
 import { usePersistentListSearch } from '../utils/usePersistentListSearch';
 
 
@@ -28,6 +28,9 @@ export default function CapitulosScreen() {
   const [offset, setOffset] = useState(0);
   const [hayMas, setHayMas] = useState(true);
   const [todos, setTodos] = useState(0);
+  const [filtro, setFiltro] = useState('');
+  const [cadenafiltro, setCadenafiltro] = useState([]);
+  const [filtroVisible, setFiltroVisible] = useState(false);
   const cargandoRef = useRef(false);
   const consultaRef = useRef(0);
   const { busqueda, cambiarBusqueda, busquedaCargada } = usePersistentListSearch(
@@ -39,9 +42,13 @@ export default function CapitulosScreen() {
 
   const cargarInicial = useCallback(async (estaActiva = () => true) => {
     try {
-      const [primeros, total] = await Promise.all([
+      const [primeros, total, elFiltro] = await Promise.all([
         obtenerCapitulosFiltrados(db, TABLA_ID, LIMITE, 0, busqueda),
         contarCapitulosFiltrados(db, TABLA_ID, busqueda),
+        db.getFirstAsync(
+          'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
+          TABLA_ID
+        ),
       ]);
       if (!estaActiva()) return;
 
@@ -49,6 +56,9 @@ export default function CapitulosScreen() {
       setCapitulos(primeros);
       setOffset(primeros.length);
       setHayMas(primeros.length < total);
+      
+      setCadenafiltro(elFiltro?.filtro ?? '');
+      setFiltroVisible(Boolean(elFiltro?.valor));
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -101,6 +111,16 @@ export default function CapitulosScreen() {
     }
   };
 
+  const eliminarelFiltro = async () => {
+      try {
+        await eliminarFiltro(db, TABLA_ID);
+        await cargarInicial();
+      } catch (error) {
+        const detalle = error instanceof Error ? error.message : JSON.stringify(error);
+        Alert.alert('Error', `No se pudo eliminar el filtro. ${detalle || String(error)}`);
+      }
+    }
+
 
   return (
     <View style={styles.contentContainer}>
@@ -126,8 +146,25 @@ export default function CapitulosScreen() {
           >
             <FontAwesome5 name="times-circle" size={17} color="#667085" />
           </Pressable>
-        )}
+        )} 
       </View>
+      {filtroVisible 
+      ?
+        <View style={{justifyContent: 'center', alignItems: 'center'}}>
+          <Text style={commonStyles.headerFiltro}>
+            Filtrados por { cadenafiltro }         
+          </Text>
+          <Pressable      
+                onPress={() => eliminarelFiltro()}
+              >
+                <FontAwesome5 name="trash" size={12} color="red" />
+              </Pressable>
+        </View>
+      : 
+        <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Capítulos'</Text>
+        
+      }
+          
     <FlatList
       style={{ paddingHorizontal: 5}}
       data={capitulos}

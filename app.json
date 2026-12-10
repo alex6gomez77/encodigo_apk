@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "encodigo",
+    "name": "ENCODIGO",
     "slug": "encodigoapk",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,7 +10,7 @@
       "assets/**/*",
       "./assets/listadodecantidades.docx"
     ],
-    "scheme": "encodigo",
+    "scheme": "ENCODIGO",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/logo-portada.png",

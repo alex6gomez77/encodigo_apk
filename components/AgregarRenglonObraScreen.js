@@ -396,7 +396,7 @@ const datosCargadosRef = useRef(false);
           suministroId,
           unidadCantidad,
           nombreRecurso,
-          conMateriales
+          conMateriales ? 1 : 0
         );
       } else {
         await agregarRCalObra(
@@ -412,7 +412,7 @@ const datosCargadosRef = useRef(false);
           suministroId,
           unidadCantidad,
           nombreRecurso,
-          conMateriales
+          conMateriales ? 1 : 0
         );
         //Actualizar el Precio dela Obra en obras
       }
@@ -475,14 +475,19 @@ const datosCargadosRef = useRef(false);
  
       {!!obraId && <Text style={styles.headerText}>{obraNombre.toUpperCase()}</Text>}              
       <View style={{textAlign: 'right', alignItems: 'flex-end', paddingHorizontal: 5, backgroundColor: '#4b86b4', marginHorizontal: 20, borderRadius: 5}}>
-        <View style={styles.checkboxRow}>                            
-          {conMateriales ?
-            <Text style={{color: '#ffffff', fontWeight: 'bold'}} >INCLUYENDO LOS MATERIALES</Text>
-            :
-            <Text style={{color: '#fffb00', fontWeight: 'bold'}} >SIN MATERIALES</Text>
-          }
+        <View style={styles.checkboxRow}>
+          <Checkbox
+            value={conMateriales}
+            onValueChange={setConMateriales}
+            color={conMateriales ? '#192f6a' : '#88c7f7'}
+            accessibilityLabel="con Materiales"
+            style={{ width: 12, height: 12 }}
+          />
+          <Pressable onPress={() => setConMateriales(valor => !valor)}>
+            <Text style={styles.checkboxLabel}>INCLUYENDO LOS MATERIALES</Text>
+          </Pressable>
         </View>
-        <Text style={{color: '#ffffff',fontSize: 12, fontWeight: 'bold' }}>{renglon?.perfilsalarial}</Text>
+        <Text style={styles.checkboxLabel}>{renglon?.perfilsalarial ?? ''}</Text>
       </View>  
       
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.formContent}>

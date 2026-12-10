@@ -88,6 +88,7 @@ export default function ObrasScreen() {
   const [recalculoEtapa, setRecalculoEtapa] = useState('');
   const [renglonesRecalculados, setRenglonesRecalculados] = useState(0);
   const [totalRenglonesRecalcular, setTotalRenglonesRecalcular] = useState(0);
+  const guardandoObraRef = useRef(false);
 
   const cargarInicial = useCallback(async (estaActiva = () => true) => {
     try {
@@ -405,6 +406,7 @@ export default function ObrasScreen() {
   };
 
   async function GuardarObra() {  
+    if (guardandoObraRef.current) return;
     const codigo = formData.codigo.trim();
     const nombre = formData.obra.trim();
     const clienteId = Number(formData.cliente_id);
@@ -459,6 +461,7 @@ export default function ObrasScreen() {
       return;
     }
 
+    guardandoObraRef.current = true;
     try {
       const parametros = [
         codigo,
@@ -542,7 +545,7 @@ export default function ObrasScreen() {
 
           if (perfilSalarialCambio) {
             const informarAvance = async (etapa, completados, total) => {
-              const intervalo = Math.max(1, Math.ceil(total / 100));
+              const intervalo = Math.max(1, Math.ceil(total / 20));
               if (
                 completados === 1 ||
                 completados % intervalo === 0 ||
@@ -594,7 +597,6 @@ export default function ObrasScreen() {
         setEditarId(null);
         resetForm();
         await cargarInicial();
-        setRecalculandoPerfil(false);
         Alert.alert('Éxito', 'Obra actualizada correctamente.');
       } else {
         let obraId;
@@ -630,6 +632,7 @@ export default function ObrasScreen() {
       const detalle = error instanceof Error ? error.message : String(error);
       Alert.alert('Error', `No se pudo guardar la obra. ${detalle}`);
     } finally {
+      guardandoObraRef.current = false;
       setRecalculandoPerfil(false);
       setRecalculoEtapa('');
       setRenglonesRecalculados(0);
@@ -1890,33 +1893,6 @@ const exportarListado = async (destino) => {
                 >
                   <FontAwesome5 name="edit" size={15} color={isPremiumDisabled() ? '#999' : '#ffffff'} />
                 </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => { setObraADuplicar(obra); setDuplicarFormData({ codigo: obra.codigo + '-Copia', obra: obra.obra + '-Copia' }); setDuplicarModalVisible(true); }}
-                  style={[
-                    commonStyles.buttonObraFlotante,
-                    {backgroundColor: "#4b86b4"},
-                    (lalicencia?.licenseKey === 'TRIAL'  ||  isPremiumDisabled() ) && { opacity: 0.3 }
-                  ]}
-                  disabled={lalicencia?.licenseKey === 'TRIAL'  ||  isPremiumDisabled()}
-                >
-                  <FontAwesome5 name="plus" size={15} color={lalicencia?.licenseKey === 'TRIAL' ||  isPremiumDisabled() ? '#999' : '#ffffff'} />
-                </TouchableOpacity>
-               
-
-                <TouchableOpacity
-                  onPress={() => exportarCantidadesObra(obra)}
-                  style={[
-                    commonStyles.buttonObraFlotante, 
-                    {backgroundColor: "#217346"}, 
-                    exportando && { opacity: 0.5 },
-                    (lalicencia?.licenseKey === 'TRIAL'  ||  isPremiumDisabled() ) && { opacity: 0.3 }
-                  ]}
-                  disabled={lalicencia?.licenseKey === 'TRIAL'  ||  isPremiumDisabled()}
-                >
-                  <FontAwesome5 name="file-excel" size={15} color={exportando ? '#999' : '#ffffff'} />
-                </TouchableOpacity>
-
                 
                 <TouchableOpacity
                  // onPress={() => handleExportarObraWORD(obra)}

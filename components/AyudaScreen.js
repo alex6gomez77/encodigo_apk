@@ -12,123 +12,152 @@ export default function AyudaScreen() {
 
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.infoBox}>
         <Text style={styles.intro}>
-          ENCODIGO es una herramienta para consultar y utilizar los códigos de
-          PRECONS III en la elaboración de obras, y obtener cálculos
-          estimados de sus precios.
+          ENCODIGO permite consultar la clasificación constructiva, gestionar
+          obras, asignar renglones y suministros, configurar datos generales y
+          obtener estimaciones de precios.
         </Text>
 
         <Text style={styles.sectionTitle}>Codificación PRECONS III</Text>
 
         <Text style={styles.question}>1. ¿Cómo busco un código?</Text>
         <Text style={styles.answer}>
-          Desde la pantalla principal, abre Secciones para recorrer la
-          clasificación. Toca una sección para ver sus capítulos, un capítulo
-          para ver sus subcapítulos y un subcapítulo para consultar sus
-          renglones constructivos. También puedes abrir Renglones directamente
-          y utilizar el filtro para buscar por código o descripción.
+          Puedes recorrer la clasificación desde Secciones, Capítulos,
+          Subcapítulos y Renglones. También puedes abrir Renglones directamente
+          y usar el buscador por código o descripción.
         </Text>
 
         <Text style={styles.question}>
           2. ¿Qué información muestra un renglón?
         </Text>
         <Text style={styles.answer}>
-          Al seleccionar un renglón puedes revisar su código, descripción,
-          unidad de medida, precio y elementos de composición disponibles. Usa
-          esta información para comprobar que corresponde al trabajo que vas a
-          presupuestar.
+          Al seleccionar un renglón se muestran su código, descripción, unidad
+          de medida, precio y composición. Si el renglón tiene datos asociados,
+          también puedes consultar sus suministros y materiales.
         </Text>
 
         <Text style={styles.question}>
-          3. ¿Cómo quito un filtro de búsqueda?
+          3. ¿Cómo uso y elimino los filtros?
         </Text>
         <Text style={styles.answer}>
-          Cuando hay un filtro activo, la pantalla lo indica. Pulsa el botón de
-          borrar filtro para volver a mostrar todos los elementos de esa lista.
+          Las pantallas de capítulos, subcapítulos y renglones muestran un
+          aviso cuando existe un filtro activo. Pulsa el icono de papelera para
+          eliminar ese filtro y volver a mostrar todos los registros. El
+          buscador conserva la búsqueda entre sesiones.
         </Text>
 
-        <Text style={styles.sectionTitle}>Obras y precios estimados</Text>
+        <Text style={styles.sectionTitle}>Obras</Text>
 
         <Text style={styles.question}>4. ¿Cómo creo una obra?</Text>
         <Text style={styles.answer}>
-          Entra en Obras y pulsa el botón “+”. Completa los datos
-          solicitados, como código, nombre, cliente, tipo, cantidad y
-          porcentajes aplicables. Revisa los valores antes de guardar: se usan
-          en la preparación y el cálculo estimado de la obra.
+          Entra en Obras y pulsa el botón “+”. Completa el código, nombre,
+          cliente y los demás datos solicitados. Revisa la información antes de
+          guardar, porque se utiliza en los cálculos y documentos de la obra.
         </Text>
 
         <Text style={styles.question}>
-          5. ¿Cómo agrego un renglón constructivo a una obra?
+          5. ¿Cómo activo una obra?
         </Text>
         <Text style={styles.answer}>
-          En Renglones, selecciona el renglón que necesitas y elige la acción
-          para agregarlo. En el formulario selecciona la obra, el objeto de
-          obra y la cantidad; luego pulsa “AGREGAR”. Si corresponde, activa la
-          opción para continuar a Preliminares.
-        </Text>
-
-        <Text style={styles.question}>6. ¿Para qué sirve Preliminares?</Text>
-        <Text style={styles.answer}>
-          Permite consultar el catálogo de renglones preliminares y los que ya
-          están asignados a la obra seleccionada. Úsalo para completar los
-          conceptos preliminares que correspondan a tu estimación.
+          En el listado de Obras, pulsa “Activar” en la obra correspondiente.
+          Una obra activa puede ser seleccionada como destino al agregar
+          renglones y al trabajar con preliminares.
         </Text>
 
         <Text style={styles.question}>
-          7. ¿Cómo se calcula el precio estimado?
+          6. ¿Cómo agrego un renglón constructivo a una obra?
         </Text>
         <Text style={styles.answer}>
-          El cálculo se basa en los renglones y cantidades incorporados al
-          la obra, junto con sus datos de precios y los porcentajes
-          configurados. El resultado es una estimación: verifica que los códigos,
-          precios, unidades, cantidades y parámetros estén actualizados y sean
-          los aplicables antes de utilizarlo como precio definitivo.
+          Selecciona el renglón y pulsa “Agregar a la obra”. Elige la obra, el
+          objeto de obra y la cantidad, y luego confirma la operación. Puedes
+          indicar si debe incluirse con materiales y decidir si deseas continuar
+          en Preliminares.
+        </Text>
+
+        <Text style={styles.question}>7. ¿Para qué sirven los objetos de obra?</Text>
+        <Text style={styles.answer}>
+          Los objetos permiten organizar los renglones dentro de una obra.
+          Puedes administrarlos desde Configuración → Objetos de Obra y
+          seleccionarlos al agregar o modificar renglones.
         </Text>
 
         <Text style={styles.question}>
-          8. ¿Dónde configuro los datos y porcentajes?
+          8. ¿Qué puedo hacer en Preliminares?
         </Text>
         <Text style={styles.answer}>
-          En Generales puedes revisar los parámetros generales disponibles.
-          En Obras también se muestran campos de porcentajes para cada
-          obra. Confirma los valores requeridos con la normativa y la
-          información vigente de tu entidad.
+          Preliminares muestra los renglones asignados a la obra activa y permite
+          navegar al catálogo para añadir otros renglones. Desde esta pantalla
+          puedes revisar los objetos, cantidades y datos utilizados en la obra.
+        </Text>
+
+        <Text style={styles.sectionTitle}>Partidas y cálculos</Text>
+
+        <Text style={styles.question}>9. ¿Qué muestran los detalles de partidas?</Text>
+        <Text style={styles.answer}>
+          El botón de engranaje en una obra abre sus detalles de partidas.
+          El concepto se obtiene de la plantilla de subpartidas asociada por
+          IDSubPartida. Los totales pueden mostrar importe, importe de mano de
+          obra, coeficiente de ajuste y estado.
+        </Text>
+
+        <Text style={styles.question}>10. ¿Cómo se calcula el precio de una obra?</Text>
+        <Text style={styles.answer}>
+          El resultado utiliza los renglones asignados, sus cantidades,
+          suministros, objetos y los parámetros configurados. Verifica siempre
+          los precios, unidades, cantidades y porcentajes vigentes antes de
+          utilizar la estimación como presupuesto definitivo.
+        </Text>
+
+        <Text style={styles.sectionTitle}>Configuración y catálogos</Text>
+
+        <Text style={styles.question}>11. ¿Qué contiene Configuración?</Text>
+        <Text style={styles.answer}>
+          Desde Configuración puedes abrir Clientes, Suministros, Objetos de
+          Obra, Firmas, Datos generales y el estado de la Licencia.
+        </Text>
+
+        <Text style={styles.question}>12. ¿Dónde configuro los datos generales?</Text>
+        <Text style={styles.answer}>
+          En Configuración → Generales puedes revisar y modificar la empresa,
+          organismo, argumentación y porcentajes utilizados por la aplicación.
+          También puedes mantener perfiles salariales y datos que dependen de
+          los cálculos de las obras.
+        </Text>
+
+        <Text style={styles.question}>13. ¿Para qué sirven Clientes y Suministros?</Text>
+        <Text style={styles.answer}>
+          Los clientes identifican a quienes se les presupuestan las obras.
+          Los suministros son los recursos asociados a renglones y cálculos.
+          Mantén ambos catálogos completos y revisa sus datos antes de utilizarlos.
         </Text>
 
         <Text style={styles.sectionTitle}>Gestión y documentos</Text>
 
-        <Text style={styles.question}>9. ¿Puedo duplicar una obra?</Text>
+        <Text style={styles.question}>14. ¿Cómo edito, duplico o elimino una obra?</Text>
         <Text style={styles.answer}>
-          Sí. En Obras usa la acción de duplicar de la obra y define el
-          nuevo código y nombre. Revisa y actualiza sus datos antes de trabajar
-          con la copia. Algunas operaciones pueden depender del estado de la
-          licencia.
+          Usa el icono de edición para modificar los datos de una obra. La
+          función Duplicar permite crear una copia con otro código y nombre.
+          Para eliminarla, desliza la obra hacia la izquierda y confirma la
+          operación. La eliminación puede ser permanente.
         </Text>
 
         <Text style={styles.question}>
-          10. ¿Cómo importo o exporto una obra?
+          15. ¿Cómo importo o exporto una obra?
         </Text>
         <Text style={styles.answer}>
-          En Obras están disponibles las acciones para importar y exportar
-          obras mediante archivos .fik. Para importar, selecciona el
-          archivo recibido; para exportar, elige la obra y comparte o
-          guarda el archivo generado. Estas operaciones pueden depender del
-          estado de la licencia.
+          En Obras están disponibles las opciones de exportación e importación
+          mediante archivos compatibles con la aplicación, como archivos .fik.
+          Para exportar, selecciona la obra y el destino; para importar, elige
+          el archivo recibido. Estas operaciones pueden requerir una licencia
+          activa.
         </Text>
 
         <Text style={styles.question}>
-          11. ¿Cómo genero un documento para imprimir?
+          16. ¿Cómo genero un documento Word?
         </Text>
         <Text style={styles.answer}>
-          En Obras, utiliza la acción de Word de la obra correspondiente
-          para generar un documento .docx. Luego selecciona dónde guardarlo o
-          compártelo desde las opciones del dispositivo.
-        </Text>
-
-        <Text style={styles.question}>12. ¿Cómo elimino una obra?</Text>
-        <Text style={styles.answer}>
-          En Obras, pulsa el icono de papelera de la obra que deseas
-          eliminar y confirma la operación. La eliminación puede ser
-          permanente.
+          Pulsa el icono de Word en la obra correspondiente. La aplicación
+          genera un documento .docx y te permite compartirlo o guardarlo según
+          las opciones disponibles en el dispositivo.
         </Text>
 
         <Text style={styles.sectionTitle}>Documentación y soporte</Text>

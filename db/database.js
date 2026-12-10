@@ -36,9 +36,9 @@ export const insertarDetallesPartidaPlantilla = async (db, obraId) => {
 
   const resultado = await db.runAsync(
     `INSERT INTO partidaDetalles
-       (IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila, Concepto, Tipo,
+       (IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila, Tipo,
         Importe, CoefAjuste, Activo, ImporteMO)
-     SELECT ?, 1, IDPartida, IDSubPartida, Fila, Concepto, Tipo,
+     SELECT ?, 1, IDPartida, IDSubPartida, Fila, Tipo,
             'NULL', 'NULL', Activo, 'NULL'
      FROM plantillaSubPartidas
      ORDER BY IDPartida, IDSubPartida`,
@@ -910,6 +910,14 @@ export const obtenerIncrementoPerfilSalarial = async (db, perfilId) => {
 };
 
 export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
+  const detallesExistentes = await db.getFirstAsync(
+    'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
+    obraId
+  );
+  if (!detallesExistentes?.total) {
+    await insertarDetallesPartidaPlantilla(db, obraId);
+  }
+
   const perfilObra = await db.getFirstAsync(
     `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento
      FROM obras
@@ -1290,6 +1298,11 @@ export const agregarRCalObra = async (
     IDRVariante,
     IDRecurso
   );
+  const incluyeMateriales = Number(conMateriales) === 1;
+  const precioCalculado =
+    costosDirectos.CDMOEquipos +
+    (incluyeMateriales ? costosDirectos.CDMateriales : 0);
+  const precioRecursoCalculado = IDRecurso ? precioCalculado : null;
 
   const resultado = await db.runAsync(
     `INSERT INTO listadodecantidades
@@ -1301,14 +1314,14 @@ export const agregarRCalObra = async (
     objetodeobra_id,
     IDRVariante,
     cantidad,
-    precio,
-    precioRecurso,
+    precioCalculado,
+    precioRecursoCalculado,
     observaciones,
     IDRecurso,
     IDSubEtapa,
     um,
     descripcion,
-    conMateriales,
+    incluyeMateriales ? 1 : 0,
     orden,
     costosDirectos.CDMateriales,
     costosDirectos.CDManoObra,
@@ -1479,6 +1492,11 @@ export const actualizarRenglonObra = async (
     renglonActual.IDRVariante,
     IDRecurso
   );
+  const incluyeMateriales = Number(cm) === 1;
+  const precioCalculado =
+    costosDirectos.CDMOEquipos +
+    (incluyeMateriales ? costosDirectos.CDMateriales : 0);
+  const precioRecursoCalculado = IDRecurso ? precioCalculado : null;
 
   const resultado = await db.runAsync(
     `UPDATE listadodecantidades
@@ -1503,13 +1521,13 @@ export const actualizarRenglonObra = async (
     objetodeobra_id,
     IDSubEtapa,
     cantidad,
-    precio,
-    precioRecurso,
+    precioCalculado,
+    precioRecursoCalculado,
     observaciones,
     IDRecurso,
     um,
     descripcion,
-    cm,
+    incluyeMateriales ? 1 : 0,
     costosDirectos.CDMateriales,
     costosDirectos.CDManoObra,
     costosDirectos.CDUsoEquipos,

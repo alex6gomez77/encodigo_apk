@@ -77,11 +77,14 @@ export default function PartidaDetallesScreen() {
         if (cancelado) return;
 
         const detallesCargados = await db.getAllAsync(
-          `SELECT rowid AS detalleId, IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila,
-                  Concepto, Tipo, Importe, CoefAjuste, Activo, ImporteMO
-           FROM partidaDetalles
-           WHERE IDObra = ?
-           ORDER BY IDPresupuesto ASC, IDPartida ASC, IDSubPartida ASC`,
+          `SELECT pd.rowid AS detalleId, pd.IDObra, pd.IDPresupuesto, pd.IDPartida,
+                  pd.IDSubPartida, pd.Fila, plantilla.Concepto, pd.Tipo,
+                  pd.Importe, pd.CoefAjuste, pd.Activo, pd.ImporteMO
+           FROM partidaDetalles pd
+           LEFT JOIN plantillaSubPartidas plantilla
+             ON plantilla.IDSubPartida = pd.IDSubPartida
+           WHERE pd.IDObra = ?
+           ORDER BY pd.IDPresupuesto ASC, pd.IDPartida ASC, pd.IDSubPartida ASC`,
           id
         );
         if (cancelado) return;
@@ -245,11 +248,14 @@ export default function PartidaDetallesScreen() {
         if (importeMOCambio) await recalcularTotalesPadre(filas, 'ImporteMO');
 
         detallesActualizados = await db.getAllAsync(
-          `SELECT rowid AS detalleId, IDObra, IDPresupuesto, IDPartida, IDSubPartida, Fila,
-                  Concepto, Tipo, Importe, CoefAjuste, Activo, ImporteMO
-           FROM partidaDetalles
-           WHERE IDObra = ?
-           ORDER BY IDPresupuesto ASC, IDPartida ASC, IDSubPartida ASC`,
+          `SELECT pd.rowid AS detalleId, pd.IDObra, pd.IDPresupuesto, pd.IDPartida,
+                  pd.IDSubPartida, pd.Fila, plantilla.Concepto, pd.Tipo,
+                  pd.Importe, pd.CoefAjuste, pd.Activo, pd.ImporteMO
+           FROM partidaDetalles pd
+           LEFT JOIN plantillaSubPartidas plantilla
+             ON plantilla.IDSubPartida = pd.IDSubPartida
+           WHERE pd.IDObra = ?
+           ORDER BY pd.IDPresupuesto ASC, pd.IDPartida ASC, pd.IDSubPartida ASC`,
           detalleEditando.IDObra
         );
       });
