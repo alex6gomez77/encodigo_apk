@@ -80,39 +80,48 @@ export default function ConfiguracionScreen() {
           <View key={seccion.titulo} style={styles.section}>
             <Text style={styles.sectionTitle}>{seccion.titulo}</Text>
             <View style={styles.grid}>
-              {seccion.opciones.map((opcion) => (
-                <Pressable
-                  key={opcion.label}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Abrir ${opcion.label}`}
-                  onPress={() => navegar(opcion)}
-                  style={({ pressed }) => [
-                    styles.card,
-                    pressed && styles.cardPressed,
-                  ]}
-                >
-                  <View style={styles.cardHeader}>
-                    <View style={styles.iconContainer}>
-                      <FontAwesome5
-                        name={opcion.icon}
-                        size={20}
-                        color="#192f6a"
-                      />
-                    </View>
-                    <FontAwesome5
-                      name="chevron-right"
-                      size={13}
-                      color="#8995a8"
-                    />
+              {Array.from(
+                { length: Math.ceil(seccion.opciones.length / 2) },
+                (_, fila) => (
+                  <View key={fila} style={styles.gridRow}>
+                    {seccion.opciones
+                      .slice(fila * 2, fila * 2 + 2)
+                      .map((opcion) => (
+                        <Pressable
+                          key={opcion.label}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Abrir ${opcion.label}`}
+                          onPress={() => navegar(opcion)}
+                          style={({ pressed }) => [
+                            styles.card,
+                            pressed && styles.cardPressed,
+                          ]}
+                        >
+                          <View style={styles.cardHeader}>
+                            <View style={styles.iconContainer}>
+                              <FontAwesome5
+                                name={opcion.icon}
+                                size={20}
+                                color="#192f6a"
+                              />
+                            </View>
+                            <FontAwesome5
+                              name="chevron-right"
+                              size={13}
+                              color="#8995a8"
+                            />
+                          </View>
+                          <View>
+                            <Text style={styles.cardTitle}>{opcion.label}</Text>
+                            <Text style={styles.cardDescription}>
+                              {opcion.descripcion}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ))}
                   </View>
-                  <View>
-                    <Text style={styles.cardTitle}>{opcion.label}</Text>
-                    <Text style={styles.cardDescription}>
-                      {opcion.descripcion}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
+                )
+              )}
             </View>
           </View>
         ))}
@@ -156,8 +165,10 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   grid: {
+    width: '100%',
+  },
+  gridRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     justifyContent: 'space-between',
   },
   card: {

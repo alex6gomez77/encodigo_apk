@@ -488,11 +488,6 @@ export default function ObrasScreen() {
               db,
               perfilSalarialId
             );
-            if (incrementoAnterior === 0 && incrementoNuevo !== 0) {
-              throw new Error(
-                'No se pueden recalcular los importes MO porque el incremento salarial anterior es cero.'
-              );
-            }
             factorImporteMO =
               incrementoAnterior === 0
                 ? 1

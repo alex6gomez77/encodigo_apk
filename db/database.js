@@ -916,6 +916,9 @@ export const obtenerIncrementoPerfilSalarial = async (db, perfilId) => {
   if (!Number.isFinite(incremento)) {
     throw new Error(`El incremento del perfil salarial ${perfilId} no es válido.`);
   }
+  if (incremento < 0) {
+    throw new Error(`El incremento del perfil salarial ${perfilId} no puede ser negativo.`);
+  }
   return incremento;
 };
 
@@ -1620,6 +1623,12 @@ export const actualizarPrecioObra = async (db, obraId) => {
       // Si el suministro viene de un desglose, usamos su precioRecurso directamente (o aplicamos incremento si es MO)
       // Aquí asumimos que precioRecurso ya es el precio final del suministro.
       precioUnitario = Number(renglon.precioRecurso);
+      if (!Number.isFinite(precioUnitario)) {
+        precioUnitario = Number(renglon.precio);
+      }
+      if (!Number.isFinite(precioUnitario)) {
+        precioUnitario = 0;
+      }
     } else {
       // Si es un Renglón Constructivo (RC) principal o un renglón simple:
       // Calculamos su precio usando los Costos Directos
@@ -1649,7 +1658,8 @@ export const actualizarPrecioObra = async (db, obraId) => {
   // 2. Actualizamos el precio total en la tabla de obras
   await db.runAsync(
     `UPDATE obras SET precio = ? WHERE id = ?`,
-    [precioTotalObra, obraId]
+    precioTotalObra,
+    obraId
   );
 
   return precioTotalObra;

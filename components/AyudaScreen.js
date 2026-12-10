@@ -170,7 +170,7 @@ export default function AyudaScreen() {
         <Text style={styles.question}>¿Cómo saber si hay una nueva versión?</Text>
         <Text style={styles.answer}>Consulta el proyecto ENCODIGO:</Text>
         <Link
-          href="https://drive.google.com/"
+          href="https://drive.google.com/drive/folders/1h0hZ2NKgNyqYNnEZu4GpHmPIfQX1a2Cj?usp=sharing"
           style={styles.link}
         >
           PROYECTO ENCODIGO
