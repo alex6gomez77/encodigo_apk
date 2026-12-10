@@ -166,6 +166,7 @@ export default function PreliminaresScreen() {
   const [cantidad, setcantidad] = useState('1');
   const [ordenCambiado, setOrdenCambiado] = useState(false);
   const filtroRef = useRef(null);
+  const swipeableRefs = useRef(new Map());
 
   const renglonesVisibles = useMemo(() => {
     return renglonesAsignados.filter((item, index) => {
@@ -753,6 +754,7 @@ export default function PreliminaresScreen() {
           );
         }
         await actualizarImportesPartidasDesdeListado(db, renglon.obra_id);
+        swipeableRefs.current.get(String(renglon.asignacion_id))?.close();
         cargarInicial();
 
        Alert.alert(
@@ -1737,6 +1739,11 @@ export default function PreliminaresScreen() {
             )}
             {!objetosColapsados.has(String(item.objetodeobra_id ?? 'default')) && (
             <Swipeable
+              ref={(ref) => {
+                const key = String(item.asignacion_id);
+                if (ref) swipeableRefs.current.set(key, ref);
+                else swipeableRefs.current.delete(key);
+              }}
               renderRightActions={() => (
                 <>
                 
@@ -1820,7 +1827,11 @@ export default function PreliminaresScreen() {
                             .join(' | ') || 'Sin jerarquía'}
                         </Text>
                       </View>
-                      <Text style={styles.assignedDescription}>
+                      <Text
+                        style={styles.assignedDescription}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
                        <Text style={{fontWeight: 'bold'}}>
                           {item.IDRVariante}
                         </Text> {item.RVariante || 'Renglón sin descripción'}

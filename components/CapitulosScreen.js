@@ -150,15 +150,18 @@ export default function CapitulosScreen() {
       </View>
       {filtroVisible 
       ?
-        <View style={{justifyContent: 'center', alignItems: 'center'}}>
+        <View style={{justifyContent: 'space-between', flexDirection: 'row'}}   >
           <Text style={commonStyles.headerFiltro}>
             Filtrados por { cadenafiltro }         
           </Text>
+          
           <Pressable      
                 onPress={() => eliminarelFiltro()}
+                style={{padding: 5, paddingRight: 15}}
               >
                 <FontAwesome5 name="trash" size={12} color="red" />
               </Pressable>
+              
         </View>
       : 
         <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Capítulos'</Text>

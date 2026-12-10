@@ -182,7 +182,8 @@ export default function DetalleRenglonScreen() {
             </View>
             
 
-          <View style={!elementosDesplegados && {height:0, marginBottom: 20}}>
+          {elementosDesplegados && (
+          <View style={{ marginBottom: 20 }}>
              
               <View style={styles.summaryGrid}>
                 {resumenRenglon.map(([label, field, isCost]) => (
@@ -222,6 +223,7 @@ export default function DetalleRenglonScreen() {
               <Text style={styles.message}>Este renglón no tiene elementos de composición.</Text>
             )}
           </View>
+          )}
 
 
             

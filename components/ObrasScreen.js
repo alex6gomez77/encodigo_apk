@@ -32,11 +32,9 @@ import Docxtemplater from 'docxtemplater';
 import CryptoJS from 'crypto-js';
 import { Buffer } from 'buffer';
 import {
-  actualizarFiltro,
   actualizarImportesMOPartidaDetalles,
   actualizarPrecioObra,
   contarObrasFiltradas,
-  eliminarFiltro,
   establecerObraActiva,
   insertarDetallesPartidaPlantilla,
   obtenerIncrementoPerfilSalarial,
@@ -45,6 +43,7 @@ import {
   obtenerRenglonesAsignados,
   recalcularListadoCantidadesParaObra,
 } from '../db/database';
+import { usePersistentListSearch } from '../utils/usePersistentListSearch';
 global.Buffer = global.Buffer || Buffer;
 
 
@@ -61,11 +60,6 @@ export default function ObrasScreen() {
   const [obras, setObras] = useState([]);
   const [precioObra, setPrecioObra] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
-  const [modalFiltroVisible, setModalFiltroVisible] = useState(false);
-  const [filtroObra, setFiltroObra] = useState('');
-  const [filtroObraAplicado, setFiltroObraAplicado] = useState('');
-  const [filtro, setFiltro] = useState('');
-  const [cadenafiltro, setCadenafiltro] = useState([]);
   const [editarId, setEditarId] = useState(null);
   const [obraId, setObraId] = useState(null);
   const [duplicarModalVisible, setDuplicarModalVisible] = useState(false);
@@ -77,13 +71,17 @@ export default function ObrasScreen() {
   const [offset, setOffset] = useState(0);
   const [hayMas, setHayMas] = useState(true);
   const [todos, setTodos] = useState(0);
-  const [filtroVisible, setFiltroVisible] = useState(false);
-  const filtroRef = useRef(null);
   const cargandoRef = useRef(false);
+  const consultaRef = useRef(0);
+  const { busqueda, cambiarBusqueda, busquedaCargada } = usePersistentListSearch(
+    db,
+    TABLA_ID,
+    TABLA_ID,
+    'obras'
+  );
   const [exportando, setExportando] = useState(false);
   const [exportacionMensaje, setExportacionMensaje] = useState('');
   const [exportacionError, setExportacionError] = useState('');
-  const [exportacionVisible, setExportacionVisible] = useState(false);
   const [recalculandoPerfil, setRecalculandoPerfil] = useState(false);
   const [recalculoEtapa, setRecalculoEtapa] = useState('');
   const [renglonesRecalculados, setRenglonesRecalculados] = useState(0);
@@ -92,13 +90,11 @@ export default function ObrasScreen() {
 
   const cargarInicial = useCallback(async (estaActiva = () => true) => {
     try {
-      const primeros = await obtenerObrasFiltradas(db, TABLA_ID, LIMITE, 0);
-      const total = await contarObrasFiltradas(db, TABLA_ID);
-      const totalObras = await db.getFirstAsync('SELECT COUNT(*) AS total FROM obras');
-      const elFiltro = await db.getFirstAsync(
-        'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
-        TABLA_ID
-      );
+      const [primeros, total, totalObras] = await Promise.all([
+        obtenerObrasFiltradas(db, TABLA_ID, LIMITE, 0, busqueda),
+        contarObrasFiltradas(db, TABLA_ID, busqueda),
+        db.getFirstAsync('SELECT COUNT(*) AS total FROM obras'),
+      ]);
 
       if (!estaActiva()) return;
 
@@ -107,23 +103,28 @@ export default function ObrasScreen() {
       setObras(primeros);
       setOffset(primeros.length);
       setHayMas(primeros.length < total);
-      setCadenafiltro(elFiltro?.filtro ?? '');
-      setFiltroVisible(Boolean(elFiltro?.valor));
-      setFiltro(typeof elFiltro?.valor === 'string' ? elFiltro.valor : '');
     } catch (error) {
       if (estaActiva()) {
         const detalle = error instanceof Error ? error.message : JSON.stringify(error);
         Alert.alert('Error', `No se pudieron cargar las obras. ${detalle || String(error)}`);
       }
     }
-  }, [db]);
+  }, [db, busqueda]);
 
   const preguntarDestinoExportacion = (obra) => {
     setObraId(obra.id);
     setPrecioObra(obra.precio_asignado);
     setExportacionMensaje('');
     setExportacionError('');
-    setExportacionVisible(true);
+    Alert.alert(
+      'Exportar listado de cantidades',
+      '¿Qué deseas hacer con el documento Word?',
+      [
+        { text: 'Guardar en el teléfono', onPress: () => exportarListado('guardar') },
+        { text: 'Enviar por WhatsApp', onPress: () => exportarListado('compartir') },
+        { text: 'Cancelar', style: 'cancel' },
+      ]
+    );
   };
 
   const handlePartidaDetalles = (obra) => {
@@ -188,16 +189,29 @@ export default function ObrasScreen() {
       }
     }
   }, [db]);
+  useEffect(() => {
+    if (!busquedaCargada) return undefined;
+    let estaActiva = true;
+    const consultaId = ++consultaRef.current;
+    cargandoRef.current = false;
+    setOffset(0);
+    setHayMas(false);
+    cargarInicial(() => estaActiva && consultaId === consultaRef.current);
+    return () => {
+      estaActiva = false;
+      if (consultaId === consultaRef.current) consultaRef.current += 1;
+    };
+  }, [busquedaCargada, cargarInicial]);
+
   useFocusEffect(
     useCallback(() => {
       let estaActiva = true;
-      cargarInicial(() => estaActiva);
       loadClientes(() => estaActiva);
       loadPerfiles(() => estaActiva);
       return () => {
         estaActiva = false;
       };
-    }, [cargarInicial, loadClientes, loadPerfiles])
+    }, [loadClientes, loadPerfiles])
   );
 
   useEffect(() => {
@@ -205,42 +219,24 @@ export default function ObrasScreen() {
   }, [lalicencia, licenciaEstado]);
 
   const cargarMas = async () => {
-    if (cargandoRef.current || !hayMas) return;
+    if (cargandoRef.current || !hayMas || !busquedaCargada) return;
+    const consultaId = consultaRef.current;
     cargandoRef.current = true;
     try {
-      const nuevos = await obtenerObrasFiltradas(db, TABLA_ID, LIMITE, offset);
+      const nuevos = await obtenerObrasFiltradas(db, TABLA_ID, LIMITE, offset, busqueda);
+      if (consultaId !== consultaRef.current) return;
       setObras(prev => [...prev, ...nuevos]);
       setOffset(prev => prev + nuevos.length);
       setHayMas(nuevos.length > 0 && offset + nuevos.length < todos);
     } catch (error) {
-      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
-      Alert.alert('Error', `No se pudieron cargar más obras. ${detalle || String(error)}`);
+      if (consultaId === consultaRef.current) {
+        const detalle = error instanceof Error ? error.message : JSON.stringify(error);
+        Alert.alert('Error', `No se pudieron cargar más obras. ${detalle || String(error)}`);
+      }
     } finally {
-      cargandoRef.current = false;
+      if (consultaId === consultaRef.current) cargandoRef.current = false;
     }
   };
-
-  const eliminarelFiltro = async () => {
-    try {
-      await eliminarFiltro(db, TABLA_ID);
-      await cargarInicial();
-    } catch (error) {
-      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
-      Alert.alert('Error', `No se pudo eliminar el filtro. ${detalle || String(error)}`);
-    }
-  }
-
-  const handleFiltrar = async () => {
-    try {
-      await actualizarFiltro(db, TABLA_ID, "*", filtro);
-      setModalFiltroVisible(false);
-      await cargarInicial();
-    } catch (error) {
-      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
-      Alert.alert('Error', `No se pudo aplicar el filtro. ${detalle || String(error)}`);
-    }
-
-  }
 
   const activarObra = async (obra) => {
     try {
@@ -351,12 +347,6 @@ export default function ObrasScreen() {
 
   const [formData, setFormData] = useState(defaultForm);
 
-  useEffect(() => {
-    if (modalFiltroVisible) {
-      filtroRef.current?.focus();
-    }
-  }, [modalFiltroVisible]);
-
   const resetForm = () => {
     const perfilPredeterminado = obtenerPerfilPredeterminado(perfilsalariales);
     setFormData({
@@ -373,29 +363,6 @@ export default function ObrasScreen() {
     resetForm();
     setModalVisible(true);
   };
-
-  const aplicarFiltroObras = () => {
-    const filtroAplicado = filtroObra.trim();
-    setFiltroObraAplicado(filtroAplicado);
-    setModalFiltroVisible(false);
-  };
-
-  const limpiarFiltroObras = () => {
-    setFiltroObra('');
-    setFiltroObraAplicado('');
-    setModalFiltroVisible(false);
-  };
-
-  const cancelarFiltroObras = () => {
-    setFiltroObra(filtroObraAplicado);
-    setModalFiltroVisible(false);
-  };
-
-  const textoFiltroObra = filtroObraAplicado.toLocaleLowerCase();
-  const obrasFiltradas = obras.filter(obra =>
-    [obra.codigo, obra.obra, obra.cliente]
-      .some(valor => String(valor ?? '').toLocaleLowerCase().includes(textoFiltroObra))
-  );
 
   const handleChange = (key, value) => {
     setFormData(prev => ({ ...prev, [key]: value }));
@@ -776,6 +743,8 @@ const exportarListado = async (destino) => {
   setExportando(true);
   setExportacionMensaje('');
   setExportacionError('');
+  let mensajeFinal = '';
+  let errorFinal = '';
 
   try {
     const obra_id = obraId;
@@ -1031,7 +1000,7 @@ const exportarListado = async (destino) => {
       const permiso = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
 
       if (!permiso.granted) {
-        setExportacionError('No se seleccionó una carpeta para guardar el archivo.');
+        errorFinal = 'No se seleccionó una carpeta para guardar el archivo.';
         return;
       }
 
@@ -1045,7 +1014,7 @@ const exportarListado = async (destino) => {
         encoding: FileSystem.EncodingType.Base64,
       });
       
-      setExportacionMensaje('El documento se guardó satisfactoriamente.');
+      mensajeFinal = 'El documento se guardó satisfactoriamente.';
       return;
     }
 
@@ -1071,17 +1040,21 @@ const exportarListado = async (destino) => {
       UTI: 'org.openxmlformats.wordprocessingml.document',
     });
 
-    setExportacionMensaje(
+    mensajeFinal =
       destino === 'guardar'
         ? 'Se abrió el selector para guardar el documento.'
-        : 'Se abrió el menú para compartir el archivo.'
-    );
+        : 'Se abrió el menú para compartir el archivo.';
 
   } catch (error) {
     const detalle = error instanceof Error ? error.message : String(error);
-    setExportacionError(`No se pudo generar el documento. ${detalle}`);
+    errorFinal = `No se pudo generar el documento. ${detalle}`;
   } finally {
     setExportando(false);
+    if (errorFinal) {
+      Alert.alert('Error', errorFinal);
+    } else if (mensajeFinal) {
+      Alert.alert('Éxito', mensajeFinal);
+    }
   }
 };
 
@@ -1806,12 +1779,29 @@ const exportarListado = async (destino) => {
         onBack={() => router.back()}
        
       />
-     
-      {cadenafiltro ? (
-        <Text style={commonStyles.headerFiltro}>
-          Obras filtrados por "{cadenafiltro}"
-        </Text>
-      ) : null}
+      <View style={styles.searchContainer}>
+        <FontAwesome5 name="search" size={16} color="#667085" />
+        <TextInput
+          accessibilityLabel="Buscar obras"
+          placeholder="Buscar por código, obra o cliente..."
+          value={busqueda}
+          onChangeText={cambiarBusqueda}
+          style={styles.searchInput}
+          autoCapitalize="none"
+          returnKeyType="search"
+          editable={busquedaCargada}
+        />
+        {!!busqueda && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Limpiar búsqueda"
+            onPress={() => cambiarBusqueda('')}
+            hitSlop={8}
+          >
+            <FontAwesome5 name="times-circle" size={17} color="#667085" />
+          </Pressable>
+        )}
+      </View>
 
       <ScrollView
         style={{ paddingHorizontal: 12 }}
@@ -1822,14 +1812,12 @@ const exportarListado = async (destino) => {
         }}
         scrollEventThrottle={300}
       >
-        {obrasFiltradas.length === 0 && (
+        {busquedaCargada && obras.length === 0 && (
           <Text style={styles.emptyText}>
-            {obras.length === 0
-              ? 'No hay obras registradas.'
-              : 'No hay obras que coincidan con el filtro.'}
+            {busqueda ? 'No hay obras que coincidan con la búsqueda.' : 'No hay obras registradas.'}
           </Text>
         )}
-        {obrasFiltradas.map(obra => (
+        {obras.map(obra => (
           <Swipeable
             key={obra.id}
             renderRightActions={() => (
@@ -1904,7 +1892,11 @@ const exportarListado = async (destino) => {
                   ]}
                   disabled={exportando}
                 >
-                  <FontAwesome5 name="file-word" size={15} color={exportando ? '#999' : '#ffffff'} />
+                  {exportando && String(obraId) === String(obra.id) ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <FontAwesome5 name="file-word" size={15} color={exportando ? '#999' : '#ffffff'} />
+                  )}
                 </TouchableOpacity>
               </View>
 
@@ -1949,70 +1941,6 @@ const exportarListado = async (destino) => {
           </Swipeable>
         ))}
       </ScrollView>
-
-      {filtroVisible ?  
-      <Pressable
-        style={commonStyles.buttonFlotanteEliminarFiltro}
-        onPress={() => eliminarelFiltro()}
-      >
-        <FontAwesome5 name="trash" size={12} color="red" />
-      </Pressable>
-      : ''}
-
-      <Modal
-        visible={modalFiltroVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={cancelarFiltroObras}
-      >
-        <View style={styles.modalFiltroOverlay}>
-          <View style={styles.modalFiltroContainer}>
-            <Text style={styles.modalFiltroTitle}>Filtrar obras</Text>
-            <Text style={styles.label}>Código, obra o cliente</Text>
-            <TextInput
-              ref={filtroRef}
-              style={commonStyles.input}
-              placeholder="Escribe para buscar..."
-              value={filtro}
-              onChangeText={setFiltro}
-              autoCapitalize="none"
-            />
-            <View style={styles.modalFiltroBotones}>
-              <TouchableOpacity
-                style={commonStyles.buttonAgregar}
-                onPress={handleFiltrar}
-              >
-                <Text style={commonStyles.buttonTextAgregar}>Filtrar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={commonStyles.buttonCancelar}
-                onPress={cancelarFiltroObras}
-              >
-                <Text style={commonStyles.buttonTextAgregar}>Cancelar</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Pressable
-        style={commonStyles.buttonFlotanteImportar}
-        onPress={() => {
-          setFiltroObra(filtroObraAplicado);
-          setModalFiltroVisible(true);
-        }}
-      >
-        <FontAwesome5 name="filter" size={15} color="#fff" />
-      </Pressable>
-
-      {filtroObraAplicado ? (
-        <Pressable
-          style={styles.buttonLimpiarFiltroObras}
-          onPress={limpiarFiltroObras}
-        >
-          <FontAwesome5 name="trash" size={12} color="red" />
-        </Pressable>
-      ) : null}
 
       {/* Alerta de licencia no activa */}
       {showLicenseAlert && (
@@ -2321,64 +2249,6 @@ const exportarListado = async (destino) => {
         </ScrollView>
       </Modal>
 
-      {/* ===== MODAL EXPORTAR ===== */}
-            <Modal
-              visible={exportacionVisible}
-              transparent
-              animationType="fade"
-              onRequestClose={() => {
-                if (!exportando) setExportacionVisible(false);
-              }}
-            >
-              <View style={styles.exportModalOverlay}>
-                <View style={styles.exportModalContainer}>
-                  <Text style={styles.exportModalTitle}>
-                    Exportar listado de cantidades
-                  </Text>
-                  <Text style={styles.exportModalMessage}>
-                    {exportando
-                      ? 'Generando el documento...'
-                      : exportacionError ||
-                        exportacionMensaje ||
-                        '¿Qué deseas hacer con el documento?'}
-                  </Text>
-                  {!exportando && !exportacionError && !exportacionMensaje && (
-                    <View style={styles.exportModalActions}>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => exportarListado('guardar')}
-                        style={[styles.exportModalButton, styles.exportSaveButton]}
-                      >
-                        <Text style={styles.exportModalButtonText}>
-                          Guardar en el teléfono
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => exportarListado('compartir')}
-                        style={[styles.exportModalButton, styles.exportShareButton]}
-                      >
-                        <Text style={styles.exportModalButtonText}>
-                          Enviar por WhatsApp
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                  {!exportando && (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setExportacionVisible(false)}
-                      style={styles.exportModalCancel}
-                    >
-                      <Text style={styles.exportModalCancelText}>
-                        {exportacionError || exportacionMensaje ? 'Cerrar' : 'Cancelar'}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-            </Modal>
-
     </View>
   );
 }
@@ -2386,6 +2256,24 @@ const exportarListado = async (destino) => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   emptyText: { textAlign: 'center', marginTop: 20, fontStyle: 'italic', color: '#666' },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 12,
+    marginVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 8,
+    backgroundColor: '#fff',
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: 44,
+    color: '#222',
+    fontFamily: 'FiraSans_400Regular',
+  },
   obraItem: { padding: 12, borderBottomWidth: 1, borderColor: '#ccc' },
   obraCodigo: { fontWeight: 'bold', fontSize: 16, marginBottom: 4 },
 
@@ -2453,41 +2341,6 @@ const styles = StyleSheet.create({
     color: '#667085',
     fontSize: 12,
     textAlign: 'center',
-  },
-  modalFiltroOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  modalFiltroContainer: {
-    width: '100%',
-    maxWidth: 420,
-    padding: 16,
-    backgroundColor: '#fff',
-    borderRadius: 8,
-  },
-  modalFiltroTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  modalFiltroBotones: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 16,
-  },
-  buttonLimpiarFiltroObras: {
-    position: 'absolute',
-    bottom: 40,
-    right: 160,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   label: { fontWeight: '600', marginTop: 12 },
   input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 5, padding: 8, marginTop: 4, backgroundColor: '#fff' },
@@ -2594,60 +2447,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: 'bold',
     color: '#666',
-  },
-  exportModalOverlay: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    paddingHorizontal: 20,
-  },
-  exportModalContainer: {
-    width: '100%',
-    maxWidth: 420,
-    backgroundColor: '#ffffff',
-    borderRadius: 10,
-    padding: 20,
-  },
-  exportModalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#192f6a',
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  exportModalMessage: {
-    fontSize: 15,
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  exportModalActions: {
-    gap: 10,
-  },
-  exportModalButton: {
-    alignItems: 'center',
-    borderRadius: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-  },
-  exportSaveButton: {
-    backgroundColor: '#217346',
-  },
-  exportShareButton: {
-    backgroundColor: '#192f6a',
-  },
-  exportModalButtonText: {
-    color: '#ffffff',
-    fontWeight: 'bold',
-  },
-  exportModalCancel: {
-    alignItems: 'center',
-    marginTop: 14,
-    paddingVertical: 8,
-  },
-  exportModalCancelText: {
-    color: '#555555',
-    fontWeight: '600',
   },
 });
 

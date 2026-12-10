@@ -663,18 +663,23 @@ export const establecerObraActiva = (db, obra_id) => {
 }
 
 // Contar total filtrado (útil para saber si hay más páginas)
-export const contarObrasFiltradas = async (db, tablaId) => {
-  const filtro = await db.getFirstAsync(
-    'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
-    tablaId
-  );
+export const contarObrasFiltradas = async (db, tablaId, busqueda) => {
+  const filtro = typeof busqueda === 'string'
+    ? null
+    : await db.getFirstAsync(
+      'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
+      tablaId
+    );
+  const termino = typeof busqueda === 'string'
+    ? busqueda.trim()
+    : String(filtro?.valor ?? '').trim();
 
-  if (!filtro || !filtro.valor) {
+  if (!termino) {
     const row = await db.getFirstAsync('SELECT COUNT(*) as total FROM obras');
     return row?.total ?? 0;
   }
 
-  const patron = `%${filtro.valor}%`;
+  const patron = `%${termino}%`;
   const row = await db.getFirstAsync(
     `SELECT COUNT(*) AS total
      FROM obras
@@ -690,11 +695,16 @@ export const contarObrasFiltradas = async (db, tablaId) => {
 };
 
 
-export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0) => {
-  const filtro = await db.getFirstAsync(
-    'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
-    tablaId
-  );
+export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0, busqueda) => {
+  const filtro = typeof busqueda === 'string'
+    ? null
+    : await db.getFirstAsync(
+      'SELECT * FROM filtros WHERE tabla_id = ? ORDER BY id DESC LIMIT 1',
+      tablaId
+    );
+  const termino = typeof busqueda === 'string'
+    ? busqueda.trim()
+    : String(filtro?.valor ?? '').trim();
   const consultaBase = `
     SELECT obras.*, generales.obra_activa,
            clientes.cliente,
@@ -716,7 +726,7 @@ export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0
     ) cantidades ON cantidades.obra_id = obras.id
   `;
   
-    if (!filtro || !filtro.valor) { 
+    if (!termino) {
       return db.getAllAsync(
         `${consultaBase}
          ORDER BY obras.obra ASC LIMIT ? OFFSET ?`,
@@ -728,7 +738,7 @@ export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0
     
     
   
-    const patron = `%${filtro.valor}%`;
+    const patron = `%${termino}%`;
     return db.getAllAsync(
       `${consultaBase}
        WHERE obras.obra LIKE ?
