@@ -10,11 +10,11 @@ export const eliminarFiltro = (db, tablaId) => {
   
 }
 
-export const actualizarFiltro = async (db, tablaId, campo, filtro) => {
+export const actualizarFiltro = async (db, tablaId, campo, valor, filtro) => {
   
   await db.runAsync(`DELETE FROM filtros WHERE tabla_id = ?;`, [tablaId]);
   return db.runAsync(`INSERT INTO filtros (campo, signo, valor, filtro, tabla_id) VALUES (?, ?, ?, ?, ?)`,  
-  campo, "=", filtro, "'" +  filtro.toUpperCase() + "'", tablaId );
+  campo, "=", valor, "'" +  filtro + "'", tablaId );
   
 }
 
@@ -922,6 +922,7 @@ export const obtenerIncrementoPerfilSalarial = async (db, perfilId) => {
   return incremento;
 };
 
+/*
 export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
   const detallesExistentes = await db.getFirstAsync(
     'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
@@ -1077,6 +1078,505 @@ export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
     importeMateriales: importesPorFila.get('1.1'),
     importeManoObra: importesPorFila.get('2.1'),
     importeEquipos: importesPorFila.get('3.1'),
+  };
+};
+*/
+
+const actualizarValorPartidaDetalles = async (db, obraId, fila, importe) => {
+
+}
+
+
+/*
+export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
+  const detallesExistentes = await db.getFirstAsync(
+    'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
+    obraId
+  );
+  if (!detallesExistentes?.total) {
+    await insertarDetallesPartidaPlantilla(db, obraId);
+  }
+
+  const perfilObra = await db.getFirstAsync(
+    `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento, obras.p100utilidades
+     FROM obras
+     LEFT JOIN perfilsalarial
+       ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+     WHERE obras.id = ?`,
+    obraId
+  );
+  if (!perfilObra) {
+    throw new Error(`No se encontró la obra ${obraId} para actualizar sus partidas.`);
+  }
+
+  const incremento = Number(perfilObra.Incremento ?? 1);
+  if (!Number.isFinite(incremento)) {
+    throw new Error(`El incremento salarial de la obra ${obraId} no es válido.`);
+  }
+
+  const costos = await db.getFirstAsync(
+    `SELECT
+       COALESCE(SUM(
+         CASE WHEN COALESCE(cm, 0) = 1
+           THEN COALESCE(CDMateriales, 0) * COALESCE(cantidad, 0)
+           ELSE 0
+         END
+       ), 0) AS importeMateriales,
+       COALESCE(SUM(COALESCE(CDManoObra, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeManoObra,
+       COALESCE(SUM(COALESCE(CDUsoEquipos, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeEquipos
+     FROM listadodecantidades
+     WHERE obra_id = ?`,
+    obraId
+  );
+
+  const importesPorFila = new Map([
+    ['1.1', Number(costos?.importeMateriales ?? 0)],
+    ['2.1', Number(costos?.importeManoObra ?? 0) * incremento],
+    ['3.1', Number(costos?.importeEquipos ?? 0)],
+  ]);
+  
+  const fila1_1 = Number(costos?.importeMateriales ?? 0);             // Materiales Entregados porel Constructor
+  const fila2_1 = Number(costos?.importeManoObra ?? 0) * incremento;  // Mano de Obra del presupuesto por Renglón Constructivo
+  const fila3_1 = Number(costos?.importeEquipos ?? 0);                // Uso de Equipos
+  
+  for (const [fila, importe] of importesPorFila) {
+    if (!Number.isFinite(importe)) {
+      throw new Error(`No se pudo calcular un importe válido para la fila ${fila}.`);
+    }
+  }
+
+  //buscar los Materiales entregados por el inversionista 1.2 para restarlo de 1.- Materias Primas y Materiales
+  const fila1_2 = await db.getFirstAsync(
+    `SELECT Importe
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     AND Fila = ? `,
+    [obraId, '1.2']
+  );
+
+  //Actualizar 1.- Materias Primas y Materiales
+  const fila1 = Number(fila1_1 || 0) + Number(fila1_2?.Importe || 0);
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila1,
+    '1',
+    obraId]
+  );
+
+  //Actualizar 1.1.- Materiales Entregados porel Constructor  
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila1_1,
+    '1.1',
+    obraId]
+  );
+
+  
+
+  //buscar los Pagos adicionales 2.2 para sumarlo a 2.- Mano de Obra
+  const fila2_2 = await db.getFirstAsync(
+    `SELECT Importe
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     AND Fila = ? `,
+    [obraId, '2.2']
+  );
+ 
+  //Actualizar 2.- Mano de Obra
+  const fila2 = Number(fila2_1 || 0) + Number(fila2_2?.Importe || 0);
+  console.log('Fila 2: ', fila2_1, fila2_2?.Importe || 0, fila2);
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila2,
+    '2',
+    obraId]
+  );
+
+   //Actualizar 2.1.- Mano de obra del presupuesto por renglón constructivo  
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila2_1,
+    '2.1',
+    obraId]
+  );
+
+
+  //3.- Uso de Equipos
+  const fila3 = Number(fila3_1 || 0);
+
+  //Actualizar 3.- Uso de Equipos 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila3,
+    '3',
+    obraId]
+  );
+
+  //Calcular el punto 5.- Costo Directo de Producción porque el 4 ya debe estar
+  const fila4 = await db.getFirstAsync(
+    `SELECT Importe
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     AND Fila = ? `,
+    [obraId, '4']
+  );
+
+  //Actualizar 5.- Costo Directo de Producción
+  const fila5 = Number(fila1 || 0) + Number(fila2?.Importe || 0) + Number(fila3_1 || 0) + Number(fila4?.Importe || 0);
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila5,
+    '5',
+    obraId]
+  );
+
+  //Verificar si no hay que hacer Prorrateo de la Fila 6
+
+  //Calcular el punto 7.- Total de Costos de Producción de Obra porque el 6.- Gastos asociados a la Producción ya debe estar
+  const fila6 = await db.getFirstAsync(
+    `SELECT Importe
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     AND Fila = ? `,
+    [obraId, '6']
+  );
+
+  //Actualizar 7.- Total de Costos de Producción de Obra
+  const fila7 = Number(fila5 || 0) + Number(fila6?.Importe || 0); 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila7,
+    '7',
+    obraId]
+  );
+
+  //Calcular el punto 9.- Gastos Indirectos que es la suma de 6 + 8
+  const fila8 = await db.getFirstAsync(
+    `SELECT Importe
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     AND Fila = ? `,
+    [obraId, '8']
+  );
+
+  //Actualizar 9.- Gastos Indirectos
+  const fila9 = Number(fila6?.Importe || 0) + Number(fila8?.Importe || 0); 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    fila9,
+    '9',
+    obraId
+  );
+
+
+  //Calcular suma de filas 10, 11, 12 y 13
+  const filas_10_11_12_13 = await db.getFirstAsync(
+    `SELECT SUM(Importe)
+     FROM partidaDetalles
+     WHERE IDObra = ?
+     AND (Fila = ? OR Fila = ? OR Fila = ? OR Fila = ?)`,
+    [obraId, '10','11','12','13']
+  );
+
+  //Actualizar 14.- Total de Gastos de la Obra
+  const fila14 = Number(fila8.Importe || 0) + Number(filas_10_11_12_13?.Importe || 0) ; 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila14,
+    '14',
+    obraId]
+  );
+
+  //Actualizar 15.- Total de Costos y Gastos
+  const fila15 = Number(fila5 || 0) + Number(fila9 || 0) + Number(filas_10_11_12_13?.Importe || 0); 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila15,
+    '15',
+    obraId]
+  );
+
+  // Buscar % de Utilidad
+  const p100utilidades = Number(perfilObra.p100utilidades ?? 1);
+  //Actualizar 16.- Total de Costos y Gastos
+  const fila16 = ( Number(fila2?.Importe || 0) + Number(fila3?.Importe || 0) + Number(fila4?.Importe || 0) + Number(fila6?.Importe || 0) ) * p100utilidades / 100; 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila16,
+    '16',
+    obraId]
+  );
+
+ //Actualizar 17.- Precio del Servicio de Construcción y Montaje
+  const fila17 = Number(fila15 || 0) + Number(fila16 || 0); 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila17,
+    '17',
+    obraId]
+  );
+
+  //Actualizar 18.- A Cobrar
+  const fila18 = Number(fila17 || 0) - Number(fila1_2 || 0); 
+  await db.runAsync(
+    `UPDATE partidaDetalles
+      SET Importe = ?
+      WHERE Fila = ? AND IDObra = ?`,
+    [fila18,
+    '18',
+    obraId]
+  );
+
+
+
+  //Actualizar Precio de la Obra
+  
+  await db.runAsync(
+    `UPDATE obras
+      SET precio = ?
+      WHERE id = ?`,
+    [fila17, obraId]
+  );
+
+
+  const partidaDetalles = await db.getAllAsync(
+    `SELECT * FROM partidaDetalles WHERE IDObra = ?`, obraId
+  );
+
+  console.log('partidaDetalles ', partidaDetalles);
+
+  return {
+    importeMateriales: importesPorFila.get('1.1'),
+    importeManoObra: importesPorFila.get('2.1'),
+    importeEquipos: importesPorFila.get('3.1'),
+  };
+};
+*/
+
+export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
+  const detallesExistentes = await db.getFirstAsync(
+    'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
+    obraId
+  );
+  if (!detallesExistentes?.total) {
+    await insertarDetallesPartidaPlantilla(db, obraId);
+  }
+
+  const perfilObra = await db.getFirstAsync(
+    `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento, obras.p100utilidades
+     FROM obras
+     LEFT JOIN perfilsalarial
+       ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+     WHERE obras.id = ?`,
+    obraId
+  );
+  if (!perfilObra) {
+    throw new Error(`No se encontró la obra ${obraId} para actualizar sus partidas.`);
+  }
+
+  const incremento = Number(perfilObra.Incremento ?? 1);
+  if (!Number.isFinite(incremento)) {
+    throw new Error(`El incremento salarial de la obra ${obraId} no es válido.`);
+  }
+
+  const costos = await db.getFirstAsync(
+    `SELECT
+       COALESCE(SUM(
+         CASE WHEN COALESCE(cm, 0) = 1
+           THEN COALESCE(CDMateriales, 0) * COALESCE(cantidad, 0)
+           ELSE 0
+         END
+       ), 0) AS importeMateriales,
+       COALESCE(SUM(COALESCE(CDManoObra, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeManoObra,
+       COALESCE(SUM(COALESCE(CDUsoEquipos, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeEquipos
+     FROM listadodecantidades
+     WHERE obra_id = ?`,
+    obraId
+  );
+
+  // --- Valores calculados (números) ---
+  const fila1_1 = Number(costos?.importeMateriales ?? 0);             // Materiales Entregados por el Constructor
+  const fila2_1 = Number(costos?.importeManoObra ?? 0) * incremento;  // Mano de Obra del presupuesto por Renglón Constructivo
+  const fila3_1 = Number(costos?.importeEquipos ?? 0);                // Uso de Equipos
+
+  for (const [fila, importe] of [['1.1', fila1_1], ['2.1', fila2_1], ['3.1', fila3_1]]) {
+    if (!Number.isFinite(importe)) {
+      throw new Error(`No se pudo calcular un importe válido para la fila ${fila}.`);
+    }
+  }
+
+  // --- Filas existentes en partidaDetalles (objetos {Importe}) ---
+  const row1_2 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '1.2']
+  );
+  const row2_2 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '2.2']
+  );
+  const row4 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '4']
+  );
+  const row6 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '6']
+  );
+  const row8 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '8']
+  );
+  const rows10_13 = await db.getFirstAsync(
+    `SELECT SUM(Importe) AS Importe
+     FROM partidaDetalles
+     WHERE IDObra = ? AND Fila IN ('10','11','12','13')`,
+    obraId
+  );
+
+  const importe1_2 = Number(row1_2?.Importe ?? 0);
+  const importe2_2 = Number(row2_2?.Importe ?? 0);
+  const importe4   = Number(row4?.Importe ?? 0);
+  const importe6   = Number(row6?.Importe ?? 0);
+  const importe8   = Number(row8?.Importe ?? 0);
+  const importe10_13 = Number(rows10_13?.Importe ?? 0);
+
+  // --- Fila 1.- Materias Primas y Materiales ---
+  const fila1 = fila1_1 + importe1_2;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila1, '1', obraId]
+  );
+
+  // --- Fila 1.1.- Materiales Entregados por el Constructor ---
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila1_1, '1.1', obraId]
+  );
+
+  // --- Fila 2.- Mano de Obra ---
+  const fila2 = fila2_1 + importe2_2;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila2, '2', obraId]
+  );
+
+  // --- Fila 2.1.- Mano de Obra del presupuesto por renglón constructivo ---
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila2_1, '2.1', obraId]
+  );
+
+  // --- Fila 3.- Uso de Equipos ---
+  const fila3 = fila3_1;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila3, '3', obraId]
+  );
+
+  // --- Fila 5.- Costo Directo de Producción = 1 + 2 + 3 + 4 ---
+  const fila5 = fila1 + fila2 + fila3 + importe4;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila5, '5', obraId]
+  );
+
+  // --- Fila 7.- Total de Costos de Producción de Obra = 5 + 6 ---
+  const fila7 = fila5 + importe6;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila7, '7', obraId]
+  );
+
+  // --- Fila 9.- Gastos Indirectos = 6 + 8 ---
+  const fila9 = importe6 + importe8;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila9, '9', obraId]
+  );
+
+  // --- Fila 14.- Total de Gastos de la Obra ---
+  // Nota: según la lógica original se usa fila8 + filas 10..13.
+  // Si el negocio espera incluir también fila6, cambiar por: fila9 + importe10_13
+  const fila14 = importe8 + importe10_13;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila14, '14', obraId]
+  );
+
+  // --- Fila 15.- Total de Costos y Gastos = 5 + 9 + (10..13) ---
+  const fila15 = fila5 + fila9 + importe10_13;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila15, '15', obraId]
+  );
+
+  // --- Fila 16.- Utilidad ---
+  const p100utilidades = Number(perfilObra.p100utilidades ?? 1);
+  const fila16 = (fila2 + fila3 + importe4 + importe6) * p100utilidades / 100;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila16, '16', obraId]
+  );
+
+  // --- Fila 17.- Precio del Servicio de Construcción y Montaje = 15 + 16 ---
+  const fila17 = fila15 + fila16;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila17, '17', obraId]
+  );
+
+  // --- Fila 18.- A Cobrar = 17 - 1.2 ---
+  const fila18 = fila17 - importe1_2;
+  await db.runAsync(
+    `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+    [fila18, '18', obraId]
+  );
+
+  // --- Actualizar Precio de la Obra ---
+  await db.runAsync(
+    `UPDATE obras SET precio = ? WHERE id = ?`,
+    [fila17, obraId]
+  );
+
+  const partidaDetalles = await db.getAllAsync(
+    `SELECT * FROM partidaDetalles WHERE IDObra = ?`,
+    obraId
+  );
+
+  console.log('partidaDetalles ', partidaDetalles);
+
+  return {
+    importeMateriales: fila1_1,
+    importeManoObra: fila2_1,
+    importeEquipos: fila3_1,
   };
 };
 
@@ -1401,6 +1901,15 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
   );
 };
 
+export const obtenerPartidasDetalles = (db, obraId) => {
+  return db.getAllAsync(
+    `SELECT partidaDetalles.*
+      FROM partidaDetalles
+     WHERE partidaDetalles.IDObra = ?`,
+    obraId
+  );
+};
+
 // Función para obtener un renglón asignado específico por su ID de asignación
 export const obtenerRenglonAsignadoAlLCPorId = (db, asignacionId) => {  
   return db.getFirstAsync(
@@ -1603,6 +2112,9 @@ export const actualizarPrecioObra = async (db, obraId) => {
 export const actualizarPrecioObra = async (db, obraId) => {
   // 1. Obtenemos todos los renglones asignados a la obra
   const asignados = await obtenerRenglonesAsignados(db, obraId);
+  const partidasDetalles = await obtenerPartidasDetalles(db, obraId);
+
+  //console.log('partidasDetalles',partidasDetalles);
 
   let precioTotalObra = 0;
 

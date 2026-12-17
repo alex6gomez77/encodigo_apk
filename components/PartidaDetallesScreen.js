@@ -11,7 +11,7 @@ import {
 import { Alert } from '../utils/notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { insertarDetallesPartidaPlantilla } from '../db/database';
+import { actualizarImportesPartidasDesdeListado, insertarDetallesPartidaPlantilla } from '../db/database';
 import { AppText as Text, AppTextInput as TextInput } from './AppText';
 import Modal from './NotificationModal';
 import ScreenHeader from './ScreenHeader';
@@ -56,7 +56,7 @@ export default function PartidaDetallesScreen() {
 
       try {
         const obraCargada = await db.getFirstAsync(
-          'SELECT id, codigo, obra FROM obras WHERE id = ?',
+          'SELECT id, codigo, obra, precio FROM obras WHERE id = ?',
           id
         );
         if (cancelado) return;
@@ -138,6 +138,7 @@ export default function PartidaDetallesScreen() {
   };
 
   const recalcularTotalesPadre = async (filas, campo) => {
+    
     const filaModificada = String(detalleEditando.Fila ?? '').trim();
     const segmentos = filaModificada.split('.');
 
@@ -259,7 +260,10 @@ export default function PartidaDetallesScreen() {
           detalleEditando.IDObra
         );
       });
-      setDetalles(detallesActualizados);
+      setDetalles(detallesActualizados);      
+
+      if(detallesActualizados.length > 0) actualizarImportesPartidasDesdeListado(db, detalleEditando.IDObra);
+
       setDetalleEditando(null);
       setFormDetalle(null);
     } catch (error) {
@@ -317,10 +321,14 @@ export default function PartidaDetallesScreen() {
         onBack={() => router.back()}
       />
       {obra && (
+        <>
         <View style={styles.obra}>
           <Text style={styles.nombreObra}>{obra.obra}</Text>
           {!!obra.codigo && <Text style={styles.codigoObra}>{obra.codigo}</Text>}
+          <Text style={styles.precioObra}>Precio: ${obra.precio ? obra.precio.toFixed(4) : '0.00'} </Text>
         </View>
+        
+        </>
       )}
       {cargando ? (
         <ActivityIndicator color="#4b86b4" style={styles.loading} />
@@ -450,6 +458,10 @@ const styles = StyleSheet.create({
     color: '#192f6a',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  precioObra: {
+    color: '#192f6a',
+    fontSize: 14,
   },
   codigoObra: {
     color: '#667085',

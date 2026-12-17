@@ -590,7 +590,7 @@ const datosCargadosRef = useRef(false);
             <Text style={styles.quantityTotalAmount}>${precioTotal.toFixed(2)}</Text>
           </View>
 
-          <View style={{flex: 1, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between'}}>
+          <View style={{flex: 1, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between'}}>
             <View style={styles.checkboxRow}>
               <Checkbox
                 value={irAPreliminares}
@@ -600,7 +600,7 @@ const datosCargadosRef = useRef(false);
                 style={{ width: 12, height: 12 }}
               />
               <Pressable onPress={() => setIrAPreliminares(value => !value)}>
-                <Text style={styles.checkboxLabel}>Ir a Listado de Cantidades</Text>
+                <Text style={styles.checkboxLabel2}>Ir a Listado de Cantidades</Text>
               </Pressable>
             </View>
 
@@ -782,8 +782,14 @@ const styles = StyleSheet.create({
     fontWeight: 'bold'
   },
   checkboxLabel: {
+    fontSize: 12,
+    flexShrink: 1,
+    color: '#fff'
+  },
+  checkboxLabel2: {
     fontSize: 14,
     flexShrink: 1,
+    fontWeight: 'bold'
   },
   headerText: {
     marginLeft: 15,

@@ -534,7 +534,7 @@ export default function ObrasScreen() {
                   total
                 )
             );
-
+            /*
             setRecalculoEtapa('Actualizando los importes MO de las partidas...');
             setRenglonesRecalculados(0);
             setTotalRenglonesRecalcular(0);
@@ -550,6 +550,7 @@ export default function ObrasScreen() {
                   total
                 )
             );
+            */
           } else {
             await actualizarPrecioObra(db, editarId);
           }
@@ -743,7 +744,7 @@ const exportarListado = async (destino) => {
 
   try {
     const obra_id = obraId;
-
+    console.log('obra_id: ',obra_id);
     // ─────────────────────────────────────────────
     // 1. Consultas a la base de datos
     // ─────────────────────────────────────────────

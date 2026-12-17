@@ -1598,20 +1598,11 @@ export default function PreliminaresScreen() {
         {laObra.obra ? laObra.obra.toUpperCase() : ''}
       </Text>
 
-      <Pressable
-        accessibilityLabel="Alternar modo reducido"
-        onPress={toggleModoReducido}
-        style={styles.botonModoReducido}
-      >
-        <Text style={styles.botonModoReducidoTexto}>
-          {modoReducido ? 'Modo Completo' : 'Modo Reducido'}
-        </Text>
-      </Pressable>
+      
 
-      <View style={styles.listModeContainer}>
-        <View style={styles.assignedListTitle}>
+      <View style={styles.assignedListTitle}>
           <Text>
-            Costo: </Text>
+            Costo </Text>
             <Text style={{fontWeight: 'bold'}}>
             $
             {(
@@ -1620,42 +1611,57 @@ export default function PreliminaresScreen() {
             </Text>
           
         </View>
-        <Link href="/Renglones" asChild>
-          <Pressable style={{ alignItems: 'center', marginRight: 10 }}
-          onPress={() => { 
-            activarObra(idObra);
-          }}
+
+      <View style={styles.listModeContainer}>
+        <View>
+          <Pressable
+          accessibilityLabel="Alternar modo reducido"
+          onPress={toggleModoReducido}
+          style={styles.botonModoReducido}
+        >
+          <Text style={styles.botonModoReducidoTexto}>
+            {modoReducido ? 'Modo Completo' : 'Modo Reducido'}
+          </Text>
+        </Pressable>
+        </View>
+        <View style={{flexDirection: 'row', alignItems: 'center'}}>
+          <Link href="/Renglones" asChild>
+            <Pressable style={{ alignItems: 'center', marginRight: 10 }}
+            onPress={() => { 
+              activarObra(idObra);
+            }}
+            >
+              <FontAwesome5 name="plus" size={20} color="#192f6a" />
+            </Pressable>
+          </Link>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Importar cantidades de objeto de obra`}
+            onPress={async () => {
+              if (await cargarObjetosParaImportar()) {
+                setModalSeleccionarObjetoImportarVisible(true);
+              }
+            }}
+            style={[styles.importObjetoButton,
+                      isPremiumDisabled()  && { opacity: 0.3 }]
+                    }
+            disabled={isPremiumDisabled()}
           >
-            <FontAwesome5 name="plus" size={20} color="#192f6a" />
+            <FontAwesome5
+              name="file-import"
+              size={14}
+              color="#ffffff"
+            />
           </Pressable>
-        </Link>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Importar cantidades de objeto de obra`}
-          onPress={async () => {
-            if (await cargarObjetosParaImportar()) {
-              setModalSeleccionarObjetoImportarVisible(true);
-            }
-          }}
-          style={[styles.importObjetoButton,
-                    isPremiumDisabled()  && { opacity: 0.3 }]
-                  }
-           disabled={isPremiumDisabled()}
-        >
-          <FontAwesome5
-            name="file-import"
-            size={14}
-            color="#ffffff"
-          />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Generar Excel del listado de cantidades"
-          onPress={preguntarDestinoExportacion}
-          style={styles.exportButton}
-        >
-          <FontAwesome5 name="file-excel" size={16} color="#ffffff" />
-        </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Generar Excel del listado de cantidades"
+            onPress={preguntarDestinoExportacion}
+            style={styles.exportButton}
+          >
+            <FontAwesome5 name="file-excel" size={16} color="#ffffff" />
+          </Pressable>
+        </View>
       </View>
 
       <FlatList
@@ -1832,7 +1838,7 @@ export default function PreliminaresScreen() {
                         numberOfLines={1}
                         ellipsizeMode="tail"
                       >
-                       <Text style={{fontWeight: 'bold'}}>
+                       <Text style={{fontWeight: 'bold'}} >
                           {item.IDRVariante}
                         </Text> {item.RVariante || 'Renglón sin descripción'}
                       </Text>
@@ -1945,9 +1951,21 @@ export default function PreliminaresScreen() {
                         </Text>
                       )}
 
-                      { item.conMateriales ? (
-                      <View style={styles.conMaterialesBadge}>
-                        <Text style={styles.conMaterialesBadgeText}>cM</Text>
+                      {item.conMateriales ? (
+                      <View
+                        style={[
+                          styles.conMaterialesBadge,
+                          styles.conMaterialesBadgeReducido,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.conMaterialesBadgeText,
+                            styles.conMaterialesBadgeTextReducido,
+                          ]}
+                        >
+                          cM
+                        </Text>
                       </View>
                       )
                     :
@@ -2775,8 +2793,6 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    marginHorizontal: 10,
-    marginBottom: 6,
     alignSelf: 'flex-start',
   },
   botonModoReducidoTexto: {
@@ -2907,15 +2923,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    paddingHorizontal: 12,
+    paddingHorizontal: 15,
     paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#e0e0e0',
+    justifyContent: 'space-between'
   },
   assignedListTitle: {
-    flex: 1,
+    justifyContent: 'space-between',
     flexShrink: 1,
     flexDirection: 'row',
+    paddingHorizontal: 15
   },
   exportButton: {
     flexDirection: 'row',

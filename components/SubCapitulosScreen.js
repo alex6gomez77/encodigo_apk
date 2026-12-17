@@ -101,7 +101,8 @@ export default function SubCapitulosScreen() {
 
   const filtrarEIrARenglones = async (item) => {
     try {
-      await actualizarFiltro(db, "RC", "rvariantes.IDSubGrupo", item.IDSubGrupo);
+      await eliminarFiltro(db, "RC_SEARCH");
+      await actualizarFiltro(db, "RC", "rvariantes.IDSubGrupo", item.IDSubGrupo, String(item.IDSubGrupo) + ' ' + String(item.SubGrupo));
       router.push('/Renglones');
     } catch (error) {
       const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -147,17 +148,13 @@ export default function SubCapitulosScreen() {
       </View>
       {filtroVisible
         ?
-          <View style={{justifyContent: 'center', alignItems: 'center'}}>
+          <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 30}}   >
             <Text style={commonStyles.headerFiltro}>
               Filtrados por {cadenafiltro}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Eliminar filtro de subcapítulos"
-              onPress={eliminarelFiltro}
-            >
-              <FontAwesome5 name="trash" size={12} color="red" />
-            </Pressable>
+            <Pressable  onPress={() => eliminarelFiltro()} style={{paddingTop: 5, }}>
+            <FontAwesome5 name="trash" size={12} color="red" />
+          </Pressable>      
           </View>
         :
           <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Subcapítulos'</Text>

@@ -103,7 +103,8 @@ export default function CapitulosScreen() {
 
   const filtrarEIrASubCapitulo = async (item) => {
     try {
-      await actualizarFiltro(db, "SC", "subgrupos.IDGrupo", item.IDGrupo);
+      await eliminarFiltro(db, "SC_SEARCH");
+      await actualizarFiltro(db, "SC", "subgrupos.IDGrupo", item.IDGrupo, String(item.IDGrupo) + ' ' + String(item.Grupo));
       router.push('/SubCapitulos');
     } catch (error) {
       const detalle = error instanceof Error ? error.message : JSON.stringify(error);
@@ -150,18 +151,13 @@ export default function CapitulosScreen() {
       </View>
       {filtroVisible 
       ?
-        <View style={{justifyContent: 'space-between', flexDirection: 'row'}}   >
+        <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 30}}   >
           <Text style={commonStyles.headerFiltro}>
-            Filtrados por { cadenafiltro }         
+            Filtrados por { cadenafiltro }
           </Text>
-          
-          <Pressable      
-                onPress={() => eliminarelFiltro()}
-                style={{padding: 5, paddingRight: 15}}
-              >
-                <FontAwesome5 name="trash" size={12} color="red" />
-              </Pressable>
-              
+          <Pressable  onPress={() => eliminarelFiltro()} style={{paddingTop: 5, }}>
+            <FontAwesome5 name="trash" size={12} color="red" />
+          </Pressable>          
         </View>
       : 
         <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Capítulos'</Text>

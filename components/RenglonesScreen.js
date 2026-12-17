@@ -149,19 +149,50 @@ export default function RenglonesScreen() {
           </Pressable>
         )}
       </View>
+      <View style={styles.quickAccessContainer}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ir a Secciones"
+          onPress={() => router.push('/Secciones')}
+          style={styles.quickAccessButton}
+        >
+          <FontAwesome5 name="th-large" size={16} color="#192f6a" />
+          <Text style={styles.quickAccessText} numberOfLines={1} adjustsFontSizeToFit>
+            Secciones
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ir a Capítulos"
+          onPress={() => router.push('/Capitulos')}
+          style={styles.quickAccessButton}
+        >
+          <FontAwesome5 name="book" size={16} color="#192f6a" />
+          <Text style={styles.quickAccessText} numberOfLines={1} adjustsFontSizeToFit>
+            Capítulos
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ir a Subcapítulos"
+          onPress={() => router.push('/SubCapitulos')}
+          style={styles.quickAccessButton}
+        >
+          <FontAwesome5 name="folder-open" size={16} color="#192f6a" />
+          <Text style={styles.quickAccessText} numberOfLines={1} adjustsFontSizeToFit>
+            Subcapítulos
+          </Text>
+        </Pressable>
+      </View>
       {filtroVisible
         ?
-          <View style={{justifyContent: 'center', alignItems: 'center'}}>
+          <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 30}}   >
             <Text style={commonStyles.headerFiltro}>
               Filtrados por {cadenafiltro}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Eliminar filtro de renglones"
-              onPress={eliminarelFiltro}
-            >
-              <FontAwesome5 name="trash" size={12} color="red" />
-            </Pressable>
+            <Pressable  onPress={() => eliminarelFiltro()} style={{paddingTop: 5, }}>
+            <FontAwesome5 name="trash" size={12} color="red" />
+          </Pressable>
           </View>
         :
           <Text style={commonStyles.headerFiltro}>Se muestran 'Todos los Renglones Constructivos'</Text>
@@ -248,6 +279,30 @@ const styles = StyleSheet.create({
     borderColor: '#ccc',
     borderRadius: 8,
     backgroundColor: '#fff',
+  },
+  quickAccessContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    marginHorizontal: 12,
+    marginBottom: 8,
+  },
+  quickAccessButton: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: '#abcdf3',
+    borderRadius: 8,
+    backgroundColor: '#f2f6fb',
+  },
+  quickAccessText: {
+    color: '#192f6a',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   searchInput: {
     flex: 1,

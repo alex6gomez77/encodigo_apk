@@ -142,7 +142,8 @@ export default function SeccionesScreen() {
 
   const filtrarEIrACapitulos = async (item) => {
     try {
-      await actualizarFiltro(db, "CP", "grupos.IDSobreGrupo", item.IDSobreGrupo);
+      await eliminarFiltro(db, "CP_SEARCH");
+      await actualizarFiltro(db, "CP", "grupos.IDSobreGrupo", item.IDSobreGrupo, String(item.IDSobreGrupo) + ' ' + String(item.SobreGrupo));
       router.push('/Capitulos');
     } catch (error) {
       Alert.alert('Error', `No se pudieron cargar los capítulos. ${error.message}`);
