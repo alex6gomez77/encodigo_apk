@@ -209,7 +209,11 @@ export default function DetalleRenglonScreen() {
                 style={styles.compositionItem}
               >
                 <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 0, justifyContent: 'space-between'}}>
-                  <Text style={styles.resourceType}>{item.tiporecurso}</Text>
+                  <Text style={styles.resourceType}>
+                    {Number(item.PrecioPropio) === 1
+                      ? 'SUMINISTRO DE PRECIO PROPIO'
+                      : item.tiporecurso}
+                  </Text>
                   <Text style={{fontSize: 10}}> {item.IDRecurso}</Text>
                 </View>
                 <Text style={styles.resourceName}>{item.Recurso}</Text>
@@ -270,6 +274,9 @@ export default function DetalleRenglonScreen() {
                   <Text style={styles.supplyDetails}>
                     {`Código: ${selectedSuministro.IDRecurso} | ${selectedSuministro.tiporecurso || 'Suministro'} `}
                   </Text>
+                  {Number(selectedSuministro.PrecioPropio) === 1 && (
+                    <Text style={styles.ownPriceLabel}>SUMINISTRO DE PRECIO PROPIO</Text>
+                  )}
                   <Text style={styles.supplyDetails}>
                      Precio: ${ conMateriales ?
                         `${Number(selectedSuministro.MO * renglon.Incremento + selectedSuministro.EQ + selectedSuministro.MA ?? 0).toFixed(2)} `
@@ -288,6 +295,9 @@ export default function DetalleRenglonScreen() {
                        {componentesSuministro.map((c, i) => (
                          <View key={i} style={{ paddingVertical: 4, borderBottomWidth: i < componentesSuministro.length - 1 ? 1 : 0, borderBottomColor: '#e0e0e0' }}>
                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#353535' }}>{c.Recurso}</Text>
+                           {Number(c.PrecioPropio) === 1 && (
+                             <Text style={styles.ownPriceLabel}>SUMINISTRO DE PRECIO PROPIO</Text>
+                           )}
                            <Text style={{ fontSize: 11, color: '#555' }}>
                              {c.IDRecurso} · Norma: {Number(c.Norma ?? 0).toFixed(4)} x {c.umedicion || c.UM || '—'}
                              {c.Precio ? ` · $${Number(c.Precio).toFixed(2)}` : ''}
@@ -435,6 +445,11 @@ const styles = StyleSheet.create({
     //marginTop: 6,
    // color: '#555',
     fontSize: 14,
+  },
+  ownPriceLabel: {
+    color: '#192f6a',
+    fontSize: 10,
+    fontWeight: '700',
   },
   supplyRemoveButton: {
     flexDirection: 'row',

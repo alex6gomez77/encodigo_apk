@@ -816,7 +816,9 @@ export default function PreliminaresScreen() {
             renglon.IDSubEtapa || '',
             renglon.IDRVariante || '',
             renglon.IDRecurso || '',
-            renglon.IDRecurso ? renglon.suministro_nombre : renglon.RVariante,
+            renglon.IDRecurso
+              ? `${renglon.suministro_nombre || ''}${Number(renglon.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`
+              : renglon.RVariante,
             cantidadNum,
             renglon.IDRecurso ? renglon.suministro_unidad : renglon.umedicion,
             precio,
@@ -1002,7 +1004,7 @@ export default function PreliminaresScreen() {
             index + 1,
             renglon.IDSubEtapa || '',
             renglon.IDRVariante || '',
-            renglon.suministro_nombre || '',
+            `${renglon.suministro_nombre || ''}${Number(renglon.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`,
             renglon.RVariante || '',
             cantidadNum,
             renglon.suministro_unidad || renglon.umedicion || '',
@@ -1852,6 +1854,11 @@ export default function PreliminaresScreen() {
                         </Text>
                         </Text>
                       )}
+                      {Number(item.suministro_precio_propio) === 1 && (
+                         <Text style={{ color: '#192f6a', fontSize: 10, fontWeight: '700' }}>
+                           SUMINISTRO DE PRECIO PROPIO
+                         </Text>
+                      )}
                       <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 0 }}>
                         <Text style={[styles.assignedPrice, { marginTop: 0 }]}>
                           {Number(item.cantidad).toFixed(4)} x {item.um || ''}
@@ -1924,6 +1931,11 @@ export default function PreliminaresScreen() {
                           {` ${item.suministro_nombre} `}
                         </Text>
                         </Text>
+                      )}
+                      {Number(item.suministro_precio_propio) === 1 && (
+                         <Text style={{ color: '#192f6a', fontSize: 10, fontWeight: '700' }}>
+                           SUMINISTRO DE PRECIO PROPIO
+                         </Text>
                       )}
                       <View style={{ flex: 1, flexDirection: 'row',   justifyContent: 'space-between'}}>
                         <Text style={styles.assignedPrice}>
@@ -2459,7 +2471,9 @@ export default function PreliminaresScreen() {
                         }}
                       >
                         {' '}
-                        {item.tiporecurso}{' '}
+                        {Number(item.PrecioPropio) === 1
+                          ? 'SUMINISTRO DE PRECIO PROPIO'
+                          : item.tiporecurso}{' '}
                       </Text>
                     </View>
                     <Text

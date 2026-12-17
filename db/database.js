@@ -223,7 +223,7 @@ return db.getFirstAsync(
 export const obtenerDetallesDelRenglon = (db, id) => {
      
     return db.getAllAsync(
-      ` SELECT crvariantes.norma, recursos.*, recursotipos.tiporecurso,  unidadesmedidas.umedicion
+      ` SELECT crvariantes.norma, recursos.*, recursotipos.tiporecurso, unidadesmedidas.umedicion
         FROM crvariantes 
         LEFT JOIN recursos ON recursos.IDRecurso = crvariantes.IDRecurso 
         LEFT JOIN recursotipos ON recursotipos.idtiporecurso = recursos.Tipo 
@@ -626,6 +626,19 @@ const columnasExistentes = await db.getAllAsync('PRAGMA table_info(obras)');
       if (!nombresListadode.has('desglozado_padre_id')) {
         await db.execAsync('ALTER TABLE listadodecantidades ADD COLUMN desglozado_padre_id INTEGER');
       }
+    }
+
+    const tablaRecursos = await db.getFirstAsync(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'recursos'"
+    );
+    if (!tablaRecursos) {
+      throw new Error('No existe la tabla recursos en la base de datos.');
+    }
+    const columnasRecursos = await db.getAllAsync('PRAGMA table_info(recursos)');
+    if (!columnasRecursos.some(({ name }) => name.toLowerCase() === 'preciopropio')) {
+      await db.execAsync(
+        'ALTER TABLE recursos ADD COLUMN PrecioPropio INTEGER NOT NULL DEFAULT 0'
+      );
     }
 
     await db.runAsync("UPDATE obras SET identidad = 'obra' WHERE identidad = 'servicio'");
@@ -1378,7 +1391,7 @@ export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
   };
 };
 */
-
+/*
 export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
   const detallesExistentes = await db.getFirstAsync(
     'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
@@ -1577,6 +1590,183 @@ export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
     importeMateriales: fila1_1,
     importeManoObra: fila2_1,
     importeEquipos: fila3_1,
+  };
+};
+*/
+
+const num = (v, fallback = 0) => {
+  if (v === null || v === undefined) return fallback;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : fallback;
+  const s = String(v).trim();
+  if (s === '' || s.toUpperCase() === 'NULL' || s.toUpperCase() === 'NAN') return fallback;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
+  const detallesExistentes = await db.getFirstAsync(
+    'SELECT COUNT(*) AS total FROM partidaDetalles WHERE IDObra = ?',
+    obraId
+  );
+  if (!detallesExistentes?.total) {
+    await insertarDetallesPartidaPlantilla(db, obraId);
+  }
+
+  const perfilObra = await db.getFirstAsync(
+    `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento, obras.p100utilidades
+     FROM obras
+     LEFT JOIN perfilsalarial
+       ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+     WHERE obras.id = ?`,
+    obraId
+  );
+  if (!perfilObra) {
+    throw new Error(`No se encontró la obra ${obraId} para actualizar sus partidas.`);
+  }
+
+  const incremento = num(perfilObra.Incremento, 1);
+  if (!Number.isFinite(incremento) || incremento <= 0) {
+    throw new Error(`El incremento salarial de la obra ${obraId} no es válido.`);
+  }
+
+  const costos = await db.getFirstAsync(
+    `SELECT
+       COALESCE(SUM(
+         CASE WHEN COALESCE(cm, 0) = 1
+           THEN COALESCE(CDMateriales, 0) * COALESCE(cantidad, 0)
+           ELSE 0
+         END
+       ), 0) AS importeMateriales,
+       COALESCE(SUM(COALESCE(CDManoObra, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeManoObra,
+       COALESCE(SUM(COALESCE(CDUsoEquipos, 0) * COALESCE(cantidad, 0)), 0)
+         AS importeEquipos
+     FROM listadodecantidades
+     WHERE obra_id = ?`,
+    obraId
+  );
+
+  const fila1_1 = num(costos?.importeMateriales);
+  const fila2_1 = num(costos?.importeManoObra) * incremento;
+  const fila3_1 = num(costos?.importeEquipos);
+
+  for (const [fila, importe] of [['1.1', fila1_1], ['2.1', fila2_1], ['3.1', fila3_1]]) {
+    if (!Number.isFinite(importe)) {
+      throw new Error(`No se pudo calcular un importe válido para la fila ${fila}.`);
+    }
+  }
+
+  // Lectura de filas existentes
+  const row1_2 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '1.2']
+  );
+  const row2_2 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '2.2']
+  );
+  const row4 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '4']
+  );
+  const row6 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '6']
+  );
+  const row8 = await db.getFirstAsync(
+    `SELECT Importe FROM partidaDetalles WHERE IDObra = ? AND Fila = ?`,
+    [obraId, '8']
+  );
+  const rows10_13 = await db.getFirstAsync(
+    `SELECT SUM(Importe) AS Importe
+     FROM partidaDetalles
+     WHERE IDObra = ? AND Fila IN ('10','11','12','13')`,
+    obraId
+  );
+
+  const importe1_2   = num(row1_2?.Importe);
+  const importe2_2   = num(row2_2?.Importe);
+  const importe4     = num(row4?.Importe);
+  const importe6     = num(row6?.Importe);
+  const importe8     = num(row8?.Importe);
+  const importe10_13 = num(rows10_13?.Importe);
+
+  // Helper: update + insert si no existe
+  const upsertImporte = async (fila, importe) => {
+    const res = await db.runAsync(
+      `UPDATE partidaDetalles SET Importe = ? WHERE Fila = ? AND IDObra = ?`,
+      [importe, fila, obraId]
+    );
+    if (!res?.changes) {
+      // La fila no existe: insertarla
+      // ⚠️ Ajusta columnas obligatorias según tu esquema
+      await db.runAsync(
+        `INSERT INTO partidaDetalles (IDObra, Fila, Concepto, Importe)
+         VALUES (?, ?, ?, ?)`,
+        [obraId, fila, `Total ${fila}`, importe]
+      );
+    }
+  };
+
+  const fila1 = fila1_1 + importe1_2;
+  await upsertImporte('1', fila1);
+  await upsertImporte('1.1', fila1_1);
+
+  const fila2 = fila2_1 + importe2_2;
+  await upsertImporte('2', fila2);
+  await upsertImporte('2.1', fila2_1);
+
+  const fila3 = fila3_1;
+  await upsertImporte('3', fila3);
+
+  const fila5 = fila1 + fila2 + fila3 + importe4;
+  await upsertImporte('5', fila5);
+
+  const fila7 = fila5 + importe6;
+  await upsertImporte('7', fila7);
+
+  const fila9 = importe6 + importe8;
+  await upsertImporte('9', fila9);
+
+  // Fila 14: según lógica original = 8 + (10..13)
+  // Si debe incluir 6, usar: fila14 = fila9 + importe10_13
+  const fila14 = importe8 + importe10_13;
+  await upsertImporte('14', fila14);
+
+  const fila15 = fila5 + fila9 + importe10_13;
+  await upsertImporte('15', fila15);
+
+  const p100utilidades = num(perfilObra.p100utilidades, 1);
+  const fila16 = (fila2 + fila3 + importe4 + importe6) * p100utilidades / 100;
+  await upsertImporte('16', fila16);
+
+  const fila17 = fila15 + fila16;
+  await upsertImporte('17', fila17);
+
+  const fila18 = fila17 - importe1_2;
+  await upsertImporte('18', fila18);
+
+  // Solo actualizar precio si fila17 es finito
+  if (Number.isFinite(fila17)) {
+    await db.runAsync(
+      `UPDATE obras SET precio = ? WHERE id = ?`,
+      [fila17, obraId]
+    );
+  } else {
+    throw new Error(`El precio calculado de la obra ${obraId} no es válido: ${fila17}`);
+  }
+
+  const partidaDetalles = await db.getAllAsync(
+    `SELECT * FROM partidaDetalles WHERE IDObra = ?`,
+    obraId
+  );
+  console.log('partidaDetalles ', partidaDetalles);
+
+  return {
+    importeMateriales: fila1_1,
+    importeManoObra: fila2_1,
+    importeEquipos: fila3_1,
+    precio: fila17,
   };
 };
 
@@ -1872,7 +2062,8 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
             recursos.Recurso AS suministro_nombre,
             recursotipos.tiporecurso AS suministro_tipo,
             suministro_unidades.umedicion AS suministro_unidad,
-             recursos.Precio AS suministro_precio,
+            recursos.Precio AS suministro_precio,
+            COALESCE(recursos.PrecioPropio, 0) AS suministro_precio_propio,
              sobregrupos.SobreGrupo,
              subetapas.SubEtapa,
              grupos.Grupo,
@@ -1931,6 +2122,7 @@ export const obtenerRenglonAsignadoAlLCPorId = (db, asignacionId) => {
             rvariantes.UM,
             unidadesmedidas.umedicion,
             recursos.Recurso AS suministro_nombre,
+            COALESCE(recursos.PrecioPropio, 0) AS suministro_precio_propio,
             sobregrupos.SobreGrupo,
             subetapas.SubEtapa,
             grupos.Grupo,
@@ -2290,6 +2482,7 @@ export const obtenerSuministros = async (db, limite = 50, offset = 0, filtro = '
             recursos.Peso,
             recursos.PMerma,
             recursos.Activo,
+            COALESCE(recursos.PrecioPropio, 0) AS PrecioPropio,
             recursotipos.tiporecurso,
             unidadesmedidas.umedicion
     FROM recursos

@@ -376,7 +376,7 @@ const datosCargadosRef = useRef(false);
 
     // 2. Ejecutar guardado
     try {
-      const nombreRecurso = selectedSuministro ? selectedSuministro.recurso : renglon.RVariante;
+      const nombreRecurso = selectedSuministro ? selectedSuministro.Recurso : renglon.RVariante;
       const hoy = new Date();
       const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
       
@@ -535,6 +535,9 @@ const datosCargadosRef = useRef(false);
                  {` | Unidad: ${selectedSuministro.umedicion || selectedSuministro.UM || '—'}`}
                 </Text>
               </View>
+              {Number(selectedSuministro.PrecioPropio) === 1 && (
+                <Text style={styles.ownPriceLabel}>SUMINISTRO DE PRECIO PROPIO</Text>
+              )}
             </>
           )}
 
@@ -790,6 +793,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     flexShrink: 1,
     fontWeight: 'bold'
+  },
+  ownPriceLabel: {
+    color: '#192f6a',
+    fontSize: 10,
+    fontWeight: '700',
   },
   headerText: {
     marginLeft: 15,

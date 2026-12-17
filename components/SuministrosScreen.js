@@ -211,6 +211,10 @@ export default function SuministrosScreen() {
     }
   };
 
+  const agregarSuministroPropio = () => {
+    router.push('/AgregarSuministro');
+  };
+
   const seleccionarSuministro = async (suministro) => {
     suministro['MO'] = 0;
     suministro['EQ'] = 0;
@@ -263,7 +267,9 @@ export default function SuministrosScreen() {
         >
           <View style={styles.supplyHeader}>
             <Text style={styles.supplyType}>
-              {item.tiporecurso || 'SUMINISTRO'}
+              {Number(item.PrecioPropio) === 1
+                ? 'SUMINISTRO DE PRECIO PROPIO'
+                : item.tiporecurso || 'SUMINISTRO'}
             </Text>
             <Text style={styles.supplyCode}>{item.IDRecurso}</Text>
           </View>
@@ -390,11 +396,14 @@ export default function SuministrosScreen() {
           }
         />
       </View>
-      {modoSeleccion && (
-        <Pressable style={commonStyles.buttonFlotante}>
-          <FontAwesome5 name="plus" size={20} color="#fff" />
-        </Pressable>
-      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Agregar suministro de precio propio"
+        onPress={agregarSuministroPropio}
+        style={commonStyles.buttonFlotante}
+      >
+        <FontAwesome5 name="plus" size={20} color="#fff" />
+      </Pressable>
       {descripcionItem && (
         <Modal
           visible={!!descripcionItem}
@@ -411,7 +420,9 @@ export default function SuministrosScreen() {
                 </Pressable>
               </View>
               <Text style={{ fontSize: 13, color: '#555', marginBottom: 8 }}>
-                {descripcionItem.tiporecurso || 'SUMINISTRO'} · {descripcionItem.IDRecurso}
+                {Number(descripcionItem.PrecioPropio) === 1
+                  ? 'SUMINISTRO DE PRECIO PROPIO'
+                  : descripcionItem.tiporecurso || 'SUMINISTRO'} · {descripcionItem.IDRecurso}
               </Text>
               <Text style={{ fontSize: 15, lineHeight: 22 }}>
                 {descripcionItem.Recurso || '(Sin descripción)'}
@@ -428,6 +439,9 @@ export default function SuministrosScreen() {
                   {componentesSemielaborado.map((c, i) => (
                     <View key={i} style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#eee' }}>
                       <Text style={{ fontSize: 13, fontWeight: '600' }}>{c.Recurso || '(Sin descripción)'}</Text>
+                      {Number(c.PrecioPropio) === 1 && (
+                        <Text style={styles.ownPriceLabel}>SUMINISTRO DE PRECIO PROPIO</Text>
+                      )}
                       <Text style={{ fontSize: 12, color: '#555' }}>
                         {c.IDRecurso} · Norma: {Number(c.Norma ?? 0).toFixed(4)} x {c.umedicion || c.UM || '—'}
                         {c.Precio ? ` · Precio: $${Number(c.Precio).toFixed(2)}` : ''}
@@ -491,6 +505,11 @@ const styles = StyleSheet.create({
     flex: 1,
     color: '#4b86b4',
     fontSize: 12,
+    fontWeight: '700',
+  },
+  ownPriceLabel: {
+    color: '#192f6a',
+    fontSize: 10,
     fontWeight: '700',
   },
   supplyCode: {

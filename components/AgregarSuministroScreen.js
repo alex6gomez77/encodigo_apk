@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Platform } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View, StyleSheet, ScrollView } from 'react-native';
 import { Alert } from '../utils/notifications';
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -7,78 +7,171 @@ import { AppText as Text, AppTextInput as TextInput, AppButton as Button } from 
 import { Picker } from '@react-native-picker/picker';
 import ScreenHeader from './ScreenHeader';
 
+const TIPO_MATERIAL = 1;
+
 export default function AgregarSuministroScreen() {
   const db = useSQLiteContext();
   const router = useRouter();
   const [codigo, setCodigo] = useState('');
   const [nombre, setNombre] = useState('');
-  const [tipo, setTipo] = useState('');
   const [unidad, setUnidad] = useState('');
   const [precio, setPrecio] = useState('');
-  const [tipos, setTipos] = useState([]);
+  const [peso, setPeso] = useState('');
   const [unidades, setUnidades] = useState([]);
 
   useEffect(() => {
-    (async () => {
+    let activa = true;
+
+    const cargarUnidades = async () => {
       try {
-        const t = await db.getAllAsync('SELECT * FROM recursotipos ORDER BY tiporecurso');
-        const u = await db.getAllAsync('SELECT * FROM unidadesmedidas ORDER BY umedicion');
-        setTipos(t);
-        setUnidades(u);
-        if (t.length) setTipo(String(t[0].idtiporecurso));
-        if (u.length) setUnidad(String(u[0].um));
-      } catch (e) {}
-    })();
+        const lista = await db.getAllAsync(
+          `SELECT um, unidadmedida, umedicion
+           FROM unidadesmedidas
+           ORDER BY unidadmedida COLLATE NOCASE, um`
+        );
+        if (activa) setUnidades(lista);
+      } catch (error) {
+        if (activa) {
+          const detalle = error instanceof Error ? error.message : String(error);
+          Alert.alert('Error', `No se pudieron cargar las unidades de medida. ${detalle}`);
+        }
+      }
+    };
+
+    cargarUnidades();
+    return () => {
+      activa = false;
+    };
   }, [db]);
 
   const handleGuardar = async () => {
-    if (!nombre.trim()) {
+    const codigoLimpio = codigo.trim();
+    const nombreLimpio = nombre.trim();
+    const precioTexto = precio.trim().replace(',', '.');
+    const precioNumerico = Number(precioTexto);
+    const pesoTexto = peso.trim().replace(',', '.');
+    const pesoNumerico = pesoTexto ? Number(pesoTexto) : null;
+
+    if (!codigoLimpio) {
+      Alert.alert('Validación', 'Debe ingresar un código para el suministro.');
+      return;
+    }
+    if (codigoLimpio.length > 50) {
+      Alert.alert('Validación', 'El código no puede superar los 50 caracteres.');
+      return;
+    }
+    if (!nombreLimpio) {
       Alert.alert('Validación', 'Debe ingresar el nombre del suministro.');
       return;
     }
+    if (nombreLimpio.length > 128) {
+      Alert.alert('Validación', 'El nombre no puede superar los 128 caracteres.');
+      return;
+    }
+    if (!unidad || !unidades.some((item) => String(item.um) === unidad)) {
+      Alert.alert('Validación', 'Seleccione una unidad de medida válida.');
+      return;
+    }
+    if (!precioTexto || !Number.isFinite(precioNumerico) || precioNumerico < 0) {
+      Alert.alert('Validación', 'Ingrese un precio válido mayor o igual que cero.');
+      return;
+    }
+    if (pesoTexto && (!Number.isFinite(pesoNumerico) || pesoNumerico < 0)) {
+      Alert.alert('Validación', 'El peso debe ser un número mayor o igual que cero.');
+      return;
+    }
+
     try {
-      await db.runAsync(
-        'INSERT INTO recursos (IDRecurso, Recurso, Tipo, UM, Precio, Activo) VALUES (?,?,?,?,?,1)',
-        codigo.trim() || null,
-        nombre.trim(),
-        tipo,
-        unidad || null,
-        Number(precio) || 0
-      );
-      Alert.alert('Éxito', 'Suministro guardado.');
+      await db.withTransactionAsync(async () => {
+        const existente = await db.getFirstAsync(
+          `SELECT IDRecurso
+           FROM recursos
+           WHERE UPPER(TRIM(IDRecurso)) = UPPER(?)
+           LIMIT 1`,
+          codigoLimpio
+        );
+        if (existente) {
+          throw new Error(`El código ${codigoLimpio} ya está registrado.`);
+        }
+
+        const resultado = await db.runAsync(
+          `INSERT INTO recursos
+            (IDRecurso, Recurso, Tipo, UM, Precio, Peso, Activo, PrecioPropio)
+           VALUES (?, ?, ?, ?, ?, ?, 1, 1)`,
+          codigoLimpio,
+          nombreLimpio,
+          TIPO_MATERIAL,
+          unidad,
+          precioNumerico,
+          pesoNumerico
+        );
+        if (resultado.changes !== 1) {
+          throw new Error('La base de datos no confirmó el registro del suministro.');
+        }
+      });
+
+      Alert.alert('Éxito', 'Suministro de Precio Propio guardado.');
       router.back();
-    } catch (e) {
-      Alert.alert('Error', 'No se pudo guardar el suministro.');
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : String(error);
+      Alert.alert('Error', `No se pudo guardar el suministro. ${detalle}`);
     }
   };
 
   return (
     <View style={styles.container}>
-      <ScreenHeader title="AGREGAR SUMINISTRO" onBack={() => router.back()} />
+      <ScreenHeader title="SUMINISTRO DE PRECIO PROPIO" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.label}>Código</Text>
-        <TextInput style={styles.input} value={codigo} onChangeText={setCodigo} />
+        <TextInput
+          accessibilityLabel="Código del suministro"
+          style={styles.input}
+          value={codigo}
+          onChangeText={setCodigo}
+          maxLength={50}
+          autoCapitalize="characters"
+        />
         <Text style={styles.label}>Nombre</Text>
-        <TextInput style={styles.input} value={nombre} onChangeText={setNombre} />
+        <TextInput
+          accessibilityLabel="Nombre del suministro"
+          style={styles.input}
+          value={nombre}
+          onChangeText={setNombre}
+          maxLength={128}
+        />
         <Text style={styles.label}>Tipo</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker selectedValue={tipo} onValueChange={setTipo}>
-            {tipos.map(t => (
-              <Picker.Item key={t.idtiporecurso} label={t.tiporecurso} value={String(t.idtiporecurso)} />
-            ))}
-          </Picker>
-        </View>
-        <Text style={styles.label}>Unidad</Text>
+        <Text style={styles.fixedValue}>Materiales</Text>
+        <Text style={styles.ownPriceLabel}>SUMINISTRO DE PRECIO PROPIO</Text>
+        <Text style={styles.label}>Unidad de medida</Text>
         <View style={styles.pickerWrapper}>
           <Picker selectedValue={unidad} onValueChange={setUnidad}>
-            {unidades.map(u => (
-              <Picker.Item key={u.um} label={u.umedicion || u.um} value={String(u.um)} />
+            <Picker.Item label="Seleccione una unidad" value="" />
+            {unidades.map((item) => (
+              <Picker.Item
+                key={item.um}
+                label={`${item.unidadmedida || item.um}${item.umedicion ? ` (${item.umedicion})` : ''}`}
+                value={String(item.um)}
+              />
             ))}
           </Picker>
         </View>
         <Text style={styles.label}>Precio</Text>
-        <TextInput style={styles.input} value={precio} onChangeText={setPrecio} keyboardType="numeric" />
-        <Button title="Guardar" onPress={handleGuardar} />
+        <TextInput
+          accessibilityLabel="Precio del suministro"
+          style={styles.input}
+          value={precio}
+          onChangeText={setPrecio}
+          keyboardType="decimal-pad"
+        />
+        <Text style={styles.label}>Peso por unidad (kg, opcional)</Text>
+        <TextInput
+          accessibilityLabel="Peso por unidad en kilogramos, opcional"
+          style={styles.input}
+          value={peso}
+          onChangeText={setPeso}
+          keyboardType="decimal-pad"
+        />
+        <Button title="Guardar suministro" onPress={handleGuardar} />
       </ScrollView>
     </View>
   );
@@ -88,6 +181,20 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   content: { padding: 16 },
   label: { marginTop: 8, fontWeight: '600' },
+  fixedValue: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 6,
+    padding: 12,
+    marginTop: 4,
+    color: '#555',
+  },
+  ownPriceLabel: {
+    marginTop: 8,
+    color: '#192f6a',
+    fontSize: 12,
+    fontWeight: '700',
+  },
   input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 6, padding: 8, marginTop: 4 },
   pickerWrapper: { borderWidth: 1, borderColor: '#ccc', borderRadius: 6, marginTop: 4 },
 });

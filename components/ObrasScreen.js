@@ -779,7 +779,8 @@ const exportarListado = async (destino) => {
         grupos.IDGrupo, grupos.Grupo,
         sobregrupos.IDSobreGrupo, sobregrupos.SobreGrupo,
         subetapas.IDSubEtapa, subetapas.SubEtapa,
-        recursos.IDRecurso, recursos.Recurso AS suministro_nombre
+        recursos.IDRecurso, recursos.Recurso AS suministro_nombre,
+        COALESCE(recursos.PrecioPropio, 0) AS suministro_precio_propio
       FROM listadodecantidades
       LEFT JOIN rvariantes ON rvariantes.IDRVariante = listadodecantidades.IDRVariante
       LEFT JOIN subgrupos ON subgrupos.IDSubGrupo = rvariantes.IDSubGrupo
@@ -917,7 +918,9 @@ const exportarListado = async (destino) => {
 
         etapaObj.seccionesMap.get(seccionKey).renglones.push({
           codigo_rc: f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante),
-          descripcion_rc: f.suministro_nombre ?? f.RVariante ?? '',
+          descripcion_rc: f.suministro_nombre
+            ? `${f.suministro_nombre}${Number(f.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`
+            : f.RVariante ?? '',
           c_rc: cantidadRC.toFixed(4),
           u_rc: f.um ?? '',
           p_rc: '$ ' + precioRC.toFixed(2),
@@ -1173,7 +1176,7 @@ const exportarListado = async (destino) => {
           renglon.objetodeobra || '',
           renglon.IDSubEtapa || '',
           renglon.IDRVariante || '',
-          renglon.suministro_nombre || '',
+          `${renglon.suministro_nombre || ''}${Number(renglon.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`,
           renglon.RVariante || '',
           cantidad,
           renglon.suministro_unidad || renglon.umedicion || '',

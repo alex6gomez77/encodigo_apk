@@ -128,6 +128,9 @@ export default function AyudaScreen() {
           Los clientes identifican a quienes se les presupuestan las obras.
           Los suministros son los recursos asociados a renglones y cálculos.
           Mantén ambos catálogos completos y revisa sus datos antes de utilizarlos.
+          Desde Suministros puedes agregar Materiales con precio propio; la
+          aplicación los identifica para distinguirlos al asignarlos o sustituirlos
+          en el listado de cantidades.
         </Text>
 
         <Text style={styles.sectionTitle}>Gestión y documentos</Text>
