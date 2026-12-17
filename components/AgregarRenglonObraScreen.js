@@ -65,6 +65,8 @@ export default function AgregarRenglonObraScreen() {
   const [renglonesAsignados, setRenglonesAsignados] = useState('0');
   const [irAPreliminares, setIrAPreliminares] = useState(false);
   const [conMateriales, setConMateriales] = useState(String(params.conMateriales) === 'true');
+  const [guardando, setGuardando] = useState(false);
+  const guardandoRef = useRef(false);
   const objetoModificadoRef = useRef(false);
 const datosCargadosRef = useRef(false);
 
@@ -337,6 +339,8 @@ const datosCargadosRef = useRef(false);
   };
 
   const guardarRenglon = async (esEdicion) => {
+    if (guardandoRef.current) return;
+
     // 1. Validaciones Críticas
     if (!renglon || !renglon.IDRVariante) {
       Alert.alert('Error', 'Los datos del renglón no están cargados.');
@@ -373,6 +377,9 @@ const datosCargadosRef = useRef(false);
       Alert.alert('Validación', 'Seleccione un objeto de obra antes de continuar.');
       return;
     }
+
+    guardandoRef.current = true;
+    setGuardando(true);
 
     // 2. Ejecutar guardado
     try {
@@ -439,6 +446,9 @@ const datosCargadosRef = useRef(false);
     } catch (error) {
       const mensaje = error instanceof Error ? error.message : String(error);
       Alert.alert('Error', `No se pudo ${esEdicion ? 'actualizar' : 'asignar'} el renglón. ${mensaje}`);
+    } finally {
+      guardandoRef.current = false;
+      setGuardando(false);
     }
   };
 
@@ -610,10 +620,15 @@ const datosCargadosRef = useRef(false);
             <View style={commonStyles.buttonsRow}>
               <TouchableOpacity 
                 style={commonStyles.buttonAgregar}
+                disabled={guardando}
                 onPress={handleAgregarOActualizar}
               >
                 <Text style={commonStyles.buttonTextAgregar}>
-                  {renglonAsignado ? 'Actualizar' : 'Agregar'}
+                  {guardando
+                    ? 'Guardando...'
+                    : renglonAsignado
+                      ? 'Actualizar'
+                      : 'Agregar'}
                 </Text>
               </TouchableOpacity>
             </View>

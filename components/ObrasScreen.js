@@ -112,16 +112,21 @@ export default function ObrasScreen() {
   }, [db, busqueda]);
 
   const preguntarDestinoExportacion = (obra) => {
-    setObraId(obra.id);
-    setPrecioObra(obra.precio_asignado);
+    if (obra?.id == null) {
+      Alert.alert('Error', 'No se pudo identificar la obra para exportar.');
+      return;
+    }
+
+    setObraId(obra?.id);
+    setPrecioObra(obra?.precio_asignado);
     setExportacionMensaje('');
     setExportacionError('');
     Alert.alert(
       'Exportar listado de cantidades',
       '¿Qué deseas hacer con el documento Word?',
       [
-        { text: 'Guardar en el teléfono', onPress: () => exportarListado('guardar') },
-        { text: 'Enviar por WhatsApp', onPress: () => exportarListado('compartir') },
+        { text: 'Guardar en el teléfono', onPress: () => exportarListado(obra.id, 'guardar') },
+        { text: 'Enviar por WhatsApp', onPress: () => exportarListado(obra.id, 'compartir') },
         { text: 'Cancelar', style: 'cancel' },
       ]
     );
@@ -735,7 +740,7 @@ async function cargarPlantilla(data) {
   }
 }
 */
-const exportarListado = async (destino) => {
+const exportarListado = async (obraIdExportacion, destino) => {
   setExportando(true);
   setExportacionMensaje('');
   setExportacionError('');
@@ -743,8 +748,11 @@ const exportarListado = async (destino) => {
   let errorFinal = '';
 
   try {
-    const obra_id = obraId;
-    console.log('obra_id: ',obra_id);
+    const obra_id = obraIdExportacion;
+    if (obra_id == null) {
+      throw new Error('No se pudo identificar la obra para exportar.');
+    }
+
     // ─────────────────────────────────────────────
     // 1. Consultas a la base de datos
     // ─────────────────────────────────────────────
