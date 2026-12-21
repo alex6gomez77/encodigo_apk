@@ -740,6 +740,16 @@ async function cargarPlantilla(data) {
   }
 }
 */
+
+function cuantitativasDelRenglon(f) {
+  const result = [];
+  if (Number(f.CDMateriales) > 0) result.push('MATERIALES');
+  if (Number(f.CDManoObra) > 0)   result.push('MANO DE OBRA');
+  if (Number(f.CDUsoEquipos) > 0) result.push('USO DE EQUIPOS');
+  return result;
+}
+
+
 const exportarListado = async (obraIdExportacion, destino) => {
   setExportando(true);
   setExportacionMensaje('');
@@ -963,69 +973,71 @@ const exportarListado = async (obraIdExportacion, destino) => {
 
 
 
-    //Aquí va la Programación Cuantitativa por Objetos de Obra
-    // Agrupar por Cuantitativas
-    const cuantitativas_pcxooMap = new Map(["USO DE EQUIPOS", "MANO DE OBRA", "MATERIALES"]);
+    // Aquí va la Programación Cuantitativa por Objetos de Obra
+    const CUANTITATIVAS = ["MATERIALES", "MANO DE OBRA", "USO DE EQUIPOS"];
 
-    const objetosdeObras_pcxoo = losObjetosdeObra.map(objetodeobra => {
-      const renglonesFiltrados = listadeCantidades.filter(
-        f => String(f.objetodeobra_id) === String(objetodeobra.objetodeobra_id)
-      );
-      
-      //console.log('renglonesFiltrados', renglonesFiltrados);
-      renglonesFiltrados.forEach(f => {
-       
+      const num = (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? n : 0;
+      };
 
-        // 2. Clave de Sección (Jerarquía)
-        const seccionKey = `${f.IDSobreGrupo || ''} ${f.SobreGrupo || ''} | ${f.IDGrupo || ''} ${f.Grupo || ''} | ${f.IDSubGrupo || ''} ${f.SubGrupo || ''}`;
-        const etapaObj = etapasMap.get(etapaKey);
-        
-        if (!etapaObj.seccionesMap.has(seccionKey)) {
-          etapaObj.seccionesMap.set(seccionKey, {
-            codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
-            seccion: f.SobreGrupo ?? '',
-            codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
-            capitulo: f.Grupo ?? '',
-            codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
-            subcapitulo: f.SubGrupo ?? '',
-            renglones: [] // Aquí irán los renglones de esta jerarquía
-          });
+      const objetosdeObras_pcxoo = losObjetosdeObra.map(objetodeobra => {
+        const renglonesFiltrados = listadeCantidades.filter(
+          f => String(f.objetodeobra_id) === String(objetodeobra.objetodeobra_id)
+        );
+
+        // Map: cuantitativa -> { cuantitativa, renglones_pcxoo: [] }
+        const cuantitativasMap = new Map();
+        for (const c of CUANTITATIVAS) {
+          cuantitativasMap.set(c, { cuantitativa: c, renglones_pcxoo: [] });
         }
 
-        // 3. Datos del Renglón
-        const cantidadRC = Number(f.cantidad ?? 0);
-        const precioRC = f.suministro_nombre ? Number(f.precioRecurso ?? 0) : Number(f.precio ?? 0);
-        const importeRC = cantidadRC * precioRC;
+        for (const f of renglonesFiltrados) {
+          const cantidad = num(f.cantidad);
+          if (cantidad <= 0) continue;
 
-        etapaObj.seccionesMap.get(seccionKey).renglones.push({
-          codigo_rc: f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante),
-          descripcion_rc: f.suministro_nombre
+          // Código y descripción del renglón
+          const codigo = f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante ?? '');
+          const descripcion = f.suministro_nombre
             ? `${f.suministro_nombre}${Number(f.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`
-            : f.RVariante ?? '',
-          c_rc: cantidadRC.toFixed(4),
-          u_rc: f.um ?? '',
-          p_rc: '$ ' + precioRC.toFixed(2),
-          i_rc: '$ ' + importeRC.toFixed(2),
-        });
+            : (f.RVariante ?? f.descripcion ?? '');
+
+          // Aportes por cuantitativa (Opción A: precio = CD correspondiente)
+          const aportes = [
+            { cuantitativa: 'MATERIALES',      cd: num(f.CDMateriales) },
+            { cuantitativa: 'MANO DE OBRA',    cd: num(f.CDManoObra)   },
+            { cuantitativa: 'USO DE EQUIPOS',  cd: num(f.CDUsoEquipos) },
+          ];
+
+          for (const { cuantitativa, cd } of aportes) {
+            if (cd <= 0) continue; // este renglón no aporta a esta cuantitativa
+            const importe = cd * cantidad;
+            cuantitativasMap.get(cuantitativa).renglones_pcxoo.push({
+              cod_pcxoo: codigo,
+              d_pcxoo: descripcion,
+              c_pcxoo: cantidad.toFixed(4),
+              u_pcxoo: f.um ?? '',
+              p_pcxoo: '$ ' + cd.toFixed(2),
+              i_pcxoo: '$ ' + importe.toFixed(2),
+            });
+          }
+        }
+
+        gastototal += num(objetodeobra.subtotal);
+
+        const cuantitativas_pcxoo = Array.from(cuantitativasMap.values())
+          .filter(c => c.renglones_pcxoo.length > 0);
+        console.log(cuantitativas_pcxoo);
+        return {
+          descripcion_oo_pcxoo: objetodeobra.objetodeobra,
+          cuantitativas_pcxoo,
+        };
       });
-
-      gastototal += Number(objetodeobra.subtotal ?? 0);
-
-      // Convertimos los Maps a Arrays para docxtemplater
-      const cuantitativas_pcxooArray = Array.from(cuantitativas_pcxooMap.values()).map(etapa => ({
-        etapa: etapa.etapa,
-        secciones: Array.from(etapa.seccionesMap.values())
-      }));
-
-      return {        
-        descripcion_oo_pcxoo: objetodeobra.objetodeobra,
-        cuantitativas_pcxoo: cuantitativas_pcxooArray
-      };
-    });
-
-    //Hasta aquí la Programación Cuantitativa por Objetos de Obra
+     data.objetosdeobra_pcxoo =  objetosdeObras_pcxoo;
+    // Hasta aquí la Programación Cuantitativa por Objetos de Obra
     
-
+   // console.log(JSON.stringify(objetosdeObras_pcxoo, null, 2));
+     // console.log(objetosdeObras_pcxoo);
     // ─────────────────────────────────────────────
     // 4. Generar el documento
     // ─────────────────────────────────────────────
@@ -1056,6 +1068,7 @@ const exportarListado = async (obraIdExportacion, destino) => {
       linebreaks: true,
     });
 
+    //doc.setData({ objetosdeobra_pcxoo: objetosdeObras_pcxoo });
     doc.render(data);
 
     const contenido = doc.getZip().generate({

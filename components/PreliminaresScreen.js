@@ -39,7 +39,6 @@ import {
   obtenerObjetodeobraActivo,
   establecerObjetodeobraActivo, // ✅ FIX 6: import que faltaba
   agregarRCalObra,
-  calcularPrecioUnitarioParaObra,
   obtenerRenglonesAsignados,
   eliminarObjetosDeLaObra,
   eliminarRenglonAsignado,
@@ -48,6 +47,7 @@ import {
   actualizarRenglonObra,
   actualizarPrecioObra,
   actualizarImportesPartidasDesdeListado,
+  agregarRenglonesCalObraEnLote,
 } from '../db/database.js';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -147,12 +147,6 @@ export default function PreliminaresScreen() {
   const [exportacionMensaje, setExportacionMensaje] = useState('');
   const [objetoExportando, setObjetoExportando] = useState(null);
   const [importando, setImportando] = useState(false);
-  const [importacionEtapa, setImportacionEtapa] = useState('');
-  const [renglonesImportados, setRenglonesImportados] = useState(0);
-  const [totalRenglonesImportar, setTotalRenglonesImportar] = useState(0);
-  const [importacionmensaje, setImportacionmensaje] = useState('');
-  const [importacionError, setImportacionError] = useState('');
-  const [importacionMensaje, setImportacionMensaje] = useState('');
   const [importModalVisible, setImportModalVisible] = useState(false);
   const [objetoImportando, setObjetoImportando] = useState(null);
   const [modalSeleccionarObjetoImportarVisible, setModalSeleccionarObjetoImportarVisible] = useState(false);
@@ -1162,12 +1156,6 @@ export default function PreliminaresScreen() {
 
 
   const importarCantidadesObjeto = async (objetodeobra_id_param) => {  
-  setImportacionMensaje('');
-  setImportacionError('');
-  setImportacionEtapa('');
-  setRenglonesImportados(0);
-  setTotalRenglonesImportar(0);
-
   try {
     const res = await DocumentPicker.getDocumentAsync({
       type: [
@@ -1184,14 +1172,11 @@ export default function PreliminaresScreen() {
     }
 
     setImportando(true);
-    setImportacionEtapa('Leyendo el archivo seleccionado...');
     const uri = res.assets[0].uri;
     let contenidoBase64;
 
     try {
-      const uriLocal = `${FileSystem.cacheDirectory}temp_import.xlsx`;
-      await FileSystem.copyAsync({ from: uri, to: uriLocal });
-      contenidoBase64 = await FileSystem.readAsStringAsync(uriLocal, {
+      contenidoBase64 = await FileSystem.readAsStringAsync(uri, {
         encoding: 'base64',
       });
     } catch (readError) {
@@ -1199,7 +1184,6 @@ export default function PreliminaresScreen() {
       throw new Error('No se pudo leer el archivo Excel seleccionado.');
     }
 
-    setImportacionEtapa('Analizando el archivo...');
     await new Promise((resolve) => setTimeout(resolve, 0));
     const zip = new PizZip(contenidoBase64, { base64: true });
 
@@ -1210,17 +1194,16 @@ export default function PreliminaresScreen() {
     // ─────────────────────────────────────────────────────────────
     const sharedStringsXml = zip.file('xl/sharedStrings.xml')?.asText() || '';
     const sharedStrings = [];
-    {
-      const siMatches = sharedStringsXml.match(/<si[\s\S]*?<\/si>/g) || [];
-      for (const si of siMatches) {
-        const tMatches = si.match(/<t[^>]*>[\s\S]*?<\/t>/g) || [];
-        let texto = '';
-        for (const t of tMatches) {
-          const m = t.match(/<t[^>]*>([\s\S]*?)<\/t>/);
-          if (m) texto += m[1];
-        }
-        sharedStrings.push(texto);
+    const sharedStringRegex = /<si\b[\s\S]*?<\/si>/g;
+    let sharedStringMatch;
+    while ((sharedStringMatch = sharedStringRegex.exec(sharedStringsXml)) !== null) {
+      const textRegex = /<t[^>]*>([\s\S]*?)<\/t>/g;
+      let textMatch;
+      let texto = '';
+      while ((textMatch = textRegex.exec(sharedStringMatch[0])) !== null) {
+        texto += textMatch[1];
       }
+      sharedStrings.push(texto);
     }
 
     // Helper para decodificar entidades XML básicas
@@ -1245,22 +1228,22 @@ export default function PreliminaresScreen() {
     // mapear nombres de hoja a archivos. No es necesario aquí.
     // ─────────────────────────────────────────────────────────────
 
-    let objetodeobraIdFinal = objetodeobra_id_param;
+    const objetodeobraIdFinal = objetodeobra_id_param;
 
     const sheetXml = zip.file('xl/worksheets/sheet1.xml')?.asText() || '';
-    const filas = sheetXml.match(/<row[^>]*>[\s\S]*?<\/row>/g) || [];
 
     const datosRenglones = [];
     let enCabecera = false;
+    const filaRegex = /<row[^>]*>[\s\S]*?<\/row>/g;
+    let filaMatch;
+    let filaIndex = 0;
 
-    for (let filaIndex = 0; filaIndex < filas.length; filaIndex += 1) {
+    while ((filaMatch = filaRegex.exec(sheetXml)) !== null) {
       if (filaIndex > 0 && filaIndex % 200 === 0) {
-        setImportacionEtapa(
-          `Analizando filas ${filaIndex} de ${filas.length}...`
-        );
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
-      const filaXml = filas[filaIndex];
+      filaIndex += 1;
+      const filaXml = filaMatch[0];
       const celdas = filaXml.match(/<c[^>]*>[\s\S]*?<\/c>/g) || [];
       const valoresFila = [];
 
@@ -1344,50 +1327,15 @@ export default function PreliminaresScreen() {
       hoy.getMonth() + 1
     ).padStart(2, '0')}/${hoy.getFullYear()}`;
 
-    setTotalRenglonesImportar(datosRenglones.length);
-    setImportacionEtapa('Calculando precios e importando renglones...');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    let montoTotalImportado = 0;
-    const actualizarCada = Math.max(1, Math.ceil(datosRenglones.length / 100));
-    for (let index = 0; index < datosRenglones.length; index += 1) {
-      const renglon = datosRenglones[index];
-      const conMateriales = Number(renglon.cm) === 1 ? 1 : 0;
-      const precioCalculado = await calcularPrecioUnitarioParaObra(
-        db,
-        obraIdFinal,
-        renglon.IDRVariante,
-        renglon.IDRecurso,
-        conMateriales
-      );
-      montoTotalImportado += renglon.cantidad * precioCalculado;
-
-      await agregarRCalObra(
-        db,
-        obraIdFinal,
-        renglon.IDSubEtapa,
-        objetodeobraIdFinal,
-        renglon.IDRVariante,
-        renglon.cantidad,
-        precioCalculado,
-        precioCalculado,
-        `Renglón Importado el ${fecha}`,
-        renglon.IDRecurso,
-        renglon.um || 'u',
-        renglon.descripcion,
-        conMateriales,
-        null,
-        false
-      );
-
-      const completados = index + 1;
-      if (completados % actualizarCada === 0 || completados === datosRenglones.length) {
-        setRenglonesImportados(completados);
-      }
-    }
+    const montoTotalImportado = await agregarRenglonesCalObraEnLote(
+      db,
+      obraIdFinal,
+      objetodeobraIdFinal,
+      datosRenglones,
+      `Renglón Importado el ${fecha}`
+    );
 
     if (obraIdFinal) {
-      setImportacionEtapa('Actualizando los totales de la obra...');
       setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
       await actualizarPrecioObra(db, obraIdFinal);
       await actualizarImportesPartidasDesdeListado(db, obraIdFinal);
@@ -1400,188 +1348,17 @@ export default function PreliminaresScreen() {
       2
     )}`;
 
-    setImportacionMensaje(
-      `Se importaron ${datosRenglones.length} renglón(es) correctamente.`
-    );
-
     Alert.alert('Importación Exitosa', mensajeResumen, [{ text: 'OK' }]);
   } catch (error) {
     const detalle = error instanceof Error ? error.message : String(error);
-    setImportacionError(`No se pudo importar el listado. ${detalle}`);
-    Alert.alert('Error de Importación', detalle);
-  } finally {
-    setImportando(false);
-    setImportacionEtapa('');
-    setObjetoImportando(null);
-  }
-};
-
-
-
-  const importarCantidadesObjeto_old = async (objetodeobra_id_param) => {  
-  setImportando(true);
-  setImportacionMensaje('');
-  setImportacionError('');
-
-  try {
-    const res = await DocumentPicker.getDocumentAsync({
-      type: [
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'application/zip',
-        '*/*',
-      ],
-      copyToCacheDirectory: true,
-    });
-
-    if (res.canceled || !res.assets || res.assets.length === 0) {
-      setImportando(false);
-      setObjetoImportando(null);
-      return;
-    }
-
-    const uri = res.assets[0].uri;
-    let contenidoBase64;
-
-    try {
-      const uriLocal = `${FileSystem.cacheDirectory}temp_import.xlsx`;
-      await FileSystem.copyAsync({ from: uri, to: uriLocal });
-      contenidoBase64 = await FileSystem.readAsStringAsync(uriLocal, {
-        encoding: 'base64',
-      });
-    } catch (readError) {
-      console.error('Error detallado:', readError);
-      throw new Error('No se pudo leer el archivo Excel seleccionado.');
-    }
-
-    const zip = new PizZip(contenidoBase64, { base64: true });
-    const workbookXml = zip.file('xl/workbook.xml')?.asText() || '';
-    const sheetMatches = workbookXml.match(/<sheet[^>]*name="([^"]*)"[^>]*>/g) || [];
-    
-   
-    let objetodeobraIdFinal = objetodeobra_id_param; 
-  
-
-    const sheetXml = zip.file('xl/worksheets/sheet1.xml')?.asText() || '';
-    const filas = sheetXml.match(/<row[^>]*>.*?<\/row>/gs) || [];
-
-    const datosRenglones = [];
-    let enCabecera = false;
-    let montoTotalImportado = 0; // ✅ ACUMULADOR DE MONTO
-
-    for (const filaXml of filas) {
-      
-      const celdas = filaXml.match(/<c[^>]*>([\s\S]*?)<\/c>/g) || [];
-      const valoresFila = [];
-      
-      for (const celdaXml of celdas) {        
-        let valor = '';
-        const inlineMatch = celdaXml.match(/<is><t[^>]*>([\s\S]*?)<\/t><\/is>/);
-        if (inlineMatch) {
-          valor = inlineMatch[1];
-        } else {
-          const vMatch = celdaXml.match(/<v>([\s\S]*?)<\/v>/);
-          if (vMatch) valor = vMatch[1];
-        }
-        valoresFila.push(valor);
-      }
-      
-      const filaTexto = valoresFila.join(' | ');
-      if (filaTexto.includes('Descripción') || filaTexto.includes('Código')) {
-        enCabecera = true;
-        continue;
-      }
-      
-      
-      if (!enCabecera) continue;
-      if (valoresFila.length === 0 || valoresFila.every((v) => v.trim() === '')) continue;
-     
-      const codigoRC = (valoresFila[2] || '').trim();
-      const IDRecurso = (valoresFila[3] || '').trim();
-      const descripcion = (valoresFila[4] || '').trim();
-      const cantidadRaw = (valoresFila[5] || '').trim();
-      const umRaw = (valoresFila[6] || '').trim();
-      const precioRaw = (valoresFila[7] || '').trim();
-          
-
-      if (!codigoRC && !descripcion) continue;
-
-      const cantidadNum = Number(cantidadRaw) || 0;
-      const precioNum = Number(precioRaw) || 0;
-
-      // ✅ SUMAMOS AL TOTAL
-      montoTotalImportado += (cantidadNum * precioNum);
-
-      let codigoFinal = String(codigoRC);
-      if (codigoFinal.length === 5 && !codigoFinal.startsWith('0')) {
-         codigoFinal = '0' + codigoFinal;
-      }
-
-      datosRenglones.push({
-        IDRVariante: codigoFinal,
-        descripcion: descripcion,
-        cantidad: cantidadNum,
-        precio: precioNum,
-        precioRecurso: null,
-        IDRecurso: IDRecurso,
-        IDSubEtapa: (valoresFila[1] || '').trim(),
-        um: umRaw,
-        cm: (valoresFila[8] || '').trim()
-      });
-    }
-
-    if (datosRenglones.length === 0) {
-      throw new Error('No se encontraron renglones válidos en el archivo Excel.');
-    }
-
-    const obraIdFinal = idObra;
-    const hoy = new Date();
-    const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
-    for (const renglon of datosRenglones) {
-      await agregarRCalObra(
-        db,
-        obraIdFinal,
-        renglon.IDSubEtapa,
-        objetodeobraIdFinal,
-        renglon.IDRVariante,
-        renglon.cantidad,
-        renglon.precio,
-        renglon.precio,
-        `Renglón Importado el ${fecha} ${renglon.IDRecurso ? ', con el Suministro ' + renglon.descripcion : ''}`,
-        renglon.IDRecurso,
-        renglon.um || 'u',
-        renglon.descripcion,
-        renglon.cm,
-        null,
-        false
-      );
-    }
-
-    if (obraIdFinal) {
-      setRenglonesAsignados(await obtenerRenglonesAsignados(db, obraIdFinal));
-      await actualizarPrecioObra(db, obraIdFinal);
-      await actualizarImportesPartidasDesdeListado(db, obraIdFinal);
-    }
-
-    // ✅ MOSTRAMOS LA VENTANA EMERGENTE CON EL RESUMEN
-    const mensajeResumen = `Se importaron correctamente ${datosRenglones.length} renglón(es) al Objeto de Obra seleccionado.\n\nMonto Total Importado: $${montoTotalImportado.toFixed(2)}`;
-    
-    setImportacionMensaje(`Se importaron ${datosRenglones.length} renglón(es) correctamente.`); // Por si tienes un texto en pantalla
-    
-    Alert.alert(
-      'Importación Exitosa',
-      mensajeResumen,
-      [{ text: 'OK' }]
-    );
-
-  } catch (error) {
-    const detalle = error instanceof Error ? error.message : String(error);
-    setImportacionError(`No se pudo importar el listado. ${detalle}`);
     Alert.alert('Error de Importación', detalle);
   } finally {
     setImportando(false);
     setObjetoImportando(null);
   }
 };
+
+
 
   const preguntarDestinoExportacion = () => {
     setExportacionMensaje('');
@@ -2187,31 +1964,6 @@ export default function PreliminaresScreen() {
             <ActivityIndicator size="large" color="#4b86b4" />
             <Text style={styles.importProgressTitle}>
               Importando Listado de cantidades
-            </Text>
-            <Text style={styles.importProgressMessage}>
-              {importacionEtapa || 'Preparando la importación...'}
-            </Text>
-            {totalRenglonesImportar > 0 && (
-              <>
-                <View style={styles.importProgressTrack}>
-                  <View
-                    style={[
-                      styles.importProgressFill,
-                      {
-                        width: `${
-                          (renglonesImportados / totalRenglonesImportar) * 100
-                        }%`,
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.importProgressCount}>
-                  {renglonesImportados} de {totalRenglonesImportar} renglones
-                </Text>
-              </>
-            )}
-            <Text style={styles.importProgressHint}>
-              Puede tardar un momento si el archivo es grande.
             </Text>
           </View>
         </View>
@@ -3259,31 +3011,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
     textAlign: 'center',
-  },
-  importProgressMessage: {
-    marginTop: 8,
-    color: '#475467',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  importProgressTrack: {
-    width: '100%',
-    height: 8,
-    marginTop: 16,
-    overflow: 'hidden',
-    borderRadius: 4,
-    backgroundColor: '#e4e7ec',
-  },
-  importProgressFill: {
-    height: '100%',
-    borderRadius: 4,
-    backgroundColor: '#4b86b4',
-  },
-  importProgressCount: {
-    marginTop: 8,
-    color: '#475467',
-    fontSize: 12,
-    fontWeight: '600',
   },
   importProgressHint: {
     marginTop: 14,

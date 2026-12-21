@@ -2068,6 +2068,116 @@ export const agregarRCalObra = async (
   return resultado;
 }
 
+export const agregarRenglonesCalObraEnLote = async (
+  db,
+  obra_id,
+  objetodeobra_id,
+  renglones,
+  observaciones
+) => {
+  if (!renglones.length) {
+    throw new Error('No hay renglones para importar.');
+  }
+
+  const statement = await db.prepareAsync(
+    `INSERT INTO listadodecantidades
+      (obra_id, objetodeobra_id, IDRVariante, cantidad, precio, precioRecurso,
+       observaciones, IDRecurso, IDSubEtapa, um, descripcion, cm, orden,
+       CDMateriales, CDManoObra, CDUsoEquipos, CDMOEquipos, peso)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  let montoTotal = 0;
+
+  try {
+    await db.withTransactionAsync(async () => {
+      const perfil = await db.getFirstAsync(
+        `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento
+         FROM obras
+         LEFT JOIN perfilsalarial
+           ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
+         WHERE obras.id = ?`,
+        obra_id
+      );
+      if (!perfil) {
+        throw new Error(`No se encontró la obra ${obra_id} para importar sus renglones.`);
+      }
+
+      const incremento = Number(perfil.Incremento ?? 1);
+      if (!Number.isFinite(incremento)) {
+        throw new Error(`El incremento salarial de la obra ${obra_id} no es válido.`);
+      }
+
+      const resultadoOrden = await db.getFirstAsync(
+        `SELECT COALESCE(MAX(orden), 0) AS max_orden
+         FROM listadodecantidades
+         WHERE obra_id = ? AND objetodeobra_id = ?`,
+        obra_id,
+        objetodeobra_id
+      );
+      let orden = Number(resultadoOrden?.max_orden ?? 0) + 1;
+      const costosPorRenglon = new Map();
+
+      for (const renglon of renglones) {
+        const claveCostos = renglon.IDRecurso
+          ? `recurso:${renglon.IDRecurso}`
+          : `renglon:${renglon.IDRVariante}`;
+        let costosDirectos = costosPorRenglon.get(claveCostos);
+        if (!costosDirectos) {
+          costosDirectos = await obtenerCostosDirectosParaAsignacion(
+            db,
+            obra_id,
+            renglon.IDRVariante,
+            renglon.IDRecurso,
+            incremento
+          );
+          costosPorRenglon.set(claveCostos, costosDirectos);
+        }
+
+        const incluyeMateriales = Number(renglon.cm) === 1;
+        const precioCalculado =
+          costosDirectos.CDMOEquipos +
+          (incluyeMateriales ? costosDirectos.CDMateriales : 0);
+        const cantidad = Number(renglon.cantidad ?? 0);
+
+        if (!Number.isFinite(precioCalculado) || !Number.isFinite(cantidad)) {
+          throw new Error(`No se pudo calcular un importe válido para ${renglon.IDRVariante}.`);
+        }
+
+        const resultado = await statement.executeAsync(
+          obra_id,
+          objetodeobra_id,
+          renglon.IDRVariante,
+          cantidad,
+          precioCalculado,
+          renglon.IDRecurso ? precioCalculado : null,
+          observaciones,
+          renglon.IDRecurso,
+          renglon.IDSubEtapa,
+          renglon.um || 'u',
+          renglon.descripcion,
+          incluyeMateriales ? 1 : 0,
+          orden,
+          costosDirectos.CDMateriales,
+          costosDirectos.CDManoObra,
+          costosDirectos.CDUsoEquipos,
+          costosDirectos.CDMOEquipos,
+          costosDirectos.peso
+        );
+        if (resultado.changes !== 1) {
+          throw new Error(`No se pudo importar el renglón ${renglon.IDRVariante}.`);
+        }
+
+        montoTotal += cantidad * precioCalculado;
+        orden += 1;
+      }
+    });
+  } finally {
+    await statement.finalizeAsync();
+  }
+
+  return montoTotal;
+};
+
 export const obtenerRenglonesAsignados = (db, obraId) => {
   return db.getAllAsync(
     `SELECT listadodecantidades.id AS asignacion_id,
