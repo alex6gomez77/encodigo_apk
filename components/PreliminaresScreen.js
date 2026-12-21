@@ -776,7 +776,7 @@ export default function PreliminaresScreen() {
 
 
   
-
+/*
   const exportarListado = async (destino) => {
     setExportando(true);
     setExportacionMensaje('');
@@ -899,6 +899,216 @@ export default function PreliminaresScreen() {
           '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
           `<sheetData>${filasXml}</sheetData></worksheet>`
       );
+      const contenido = zip.generate({ type: 'base64', compression: 'DEFLATE' });
+      const fecha = new Date().toISOString().slice(0, 10);
+      const nombreArchivo = `Listado_de_cantidades_${fecha}.xlsx`;
+      const tipoArchivo =
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+      if (destino === 'guardar' && Platform.OS === 'android') {
+        const permiso =
+          await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!permiso.granted) {
+          setExportacionError('No se seleccionó una carpeta para guardar el archivo.');
+          return;
+        }
+
+        const uri = await FileSystem.StorageAccessFramework.createFileAsync(
+          permiso.directoryUri,
+          nombreArchivo,
+          tipoArchivo
+        );
+        await FileSystem.writeAsStringAsync(uri, contenido, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        setExportacionMensaje('El archivo Excel se guardó en la carpeta seleccionada.');
+        return;
+      }
+
+      const directorioCache = FileSystem.cacheDirectory;
+      if (!directorioCache) {
+        throw new Error('No está disponible la carpeta temporal para crear el archivo.');
+      }
+      const uri = `${directorioCache}${nombreArchivo}`;
+      await FileSystem.writeAsStringAsync(uri, contenido, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error(
+          'No hay una aplicación disponible para compartir o guardar el archivo.'
+        );
+      }
+      await Sharing.shareAsync(uri, {
+        mimeType: tipoArchivo,
+        dialogTitle:
+          destino === 'guardar'
+            ? 'Guardar archivo de Excel'
+            : 'Enviar listado de cantidades',
+        UTI: 'org.openxmlformats.spreadsheetml.sheet',
+      });
+      setExportacionMensaje(
+        destino === 'guardar'
+          ? 'Se abrió el selector para guardar el archivo Excel.'
+          : 'Se abrió el menú para compartir el archivo. Selecciona WhatsApp para enviarlo.'
+      );
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : String(error);
+      setExportacionError(`No se pudo generar o compartir el Excel. ${detalle}`);
+    } finally {
+      setExportando(false);
+      setObjetodeobraExportar(null);
+    }
+  };
+  */
+  const exportarListado = async (destino) => {
+    setExportando(true);
+    setExportacionMensaje('');
+    setExportacionError('');
+    let renglonesExportar = [];
+
+    if (objetodeobraExportar) {
+      renglonesExportar = renglonesAsignados.filter(
+        (renglon) =>
+          String(renglon.objetodeobra_id) === String(objetodeobraExportar)
+      );
+    } else {
+      renglonesExportar = renglonesAsignados;
+    }
+
+    if (renglonesExportar.length === 0) {
+      setExportacionError('Agrega renglones a la obra antes de generar el Excel.');
+      setExportando(false);
+      return;
+    }
+
+    try {
+      const datos = [
+        [
+          'No.',
+          'Etapa',
+          'Código',
+          'Suministro',
+          'Descripción',
+          'Cantidad',
+          'Unidad Medida',
+          'Precio',
+          'CM',
+          'Importe Total',
+        ],
+        ...renglonesExportar.map((renglon, index) => {
+          const cantidadNum = Number(renglon.cantidad) || 0;
+          const precio = Number(renglon.precio) || 0;
+
+          return [
+            index + 1,
+            renglon.IDSubEtapa || '',
+            renglon.IDRVariante || '',
+            renglon.IDRecurso || '',
+            renglon.IDRecurso
+              ? `${renglon.suministro_nombre || ''}${Number(renglon.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`
+              : renglon.RVariante,
+            cantidadNum,
+            renglon.IDRecurso ? renglon.suministro_unidad : renglon.umedicion,
+            precio,
+            '1',
+            cantidadNum * precio,
+          ];
+        }),
+        [],
+      ];
+
+      // --- Tabla de cadenas compartidas ---
+      const sharedStrings = [];
+      const stringIndexMap = new Map();
+
+      const obtenerIndiceCadena = (texto) => {
+        const str = String(texto ?? '');
+        if (stringIndexMap.has(str)) return stringIndexMap.get(str);
+        const idx = sharedStrings.length;
+        sharedStrings.push(str);
+        stringIndexMap.set(str, idx);
+        return idx;
+      };
+
+      const escaparXml = (valor) =>
+        String(valor).replace(/[<>&'"]/g, (caracter) => ({
+          '<': '&lt;',
+          '>': '&gt;',
+          '&': '&amp;',
+          "'": '&apos;',
+          '"': '&quot;',
+        })[caracter]);
+
+      // Generar filas XML: numéricos con <v>, texto con t="s" e índice
+      const filasXml = datos
+        .map((fila, indiceFila) => {
+          const celdasXml = fila
+            .map((valor, indiceColumna) => {
+              const referencia = `${String.fromCharCode(65 + indiceColumna)}${indiceFila + 1}`;
+              if (typeof valor === 'number' && Number.isFinite(valor)) {
+                return `<c r="${referencia}"><v>${valor}</v></c>`;
+              }
+              const idx = obtenerIndiceCadena(valor);
+              return `<c r="${referencia}" t="s"><v>${idx}</v></c>`;
+            })
+            .join('');
+          return `<row r="${indiceFila + 1}">${celdasXml}</row>`;
+        })
+        .join('');
+
+      // Generar sharedStrings.xml
+      const sharedStringsXml =
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+        `count="${sharedStrings.length}" uniqueCount="${sharedStrings.length}">` +
+        sharedStrings
+          .map((s) => `<si><t xml:space="preserve">${escaparXml(s)}</t></si>`)
+          .join('') +
+        '</sst>';
+
+      const zip = new PizZip();
+      zip.file(
+        '[Content_Types].xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+          '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+          '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>' +
+          '</Types>'
+      );
+      zip.file(
+        '_rels/.rels',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+          '</Relationships>'
+      );
+      zip.file(
+        'xl/workbook.xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+          '<sheets><sheet name="Listado de cantidades" sheetId="1" r:id="rId1"/></sheets>' +
+          '</workbook>'
+      );
+      zip.file(
+        'xl/_rels/workbook.xml.rels',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+          '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>' +
+          '</Relationships>'
+      );
+      zip.file('xl/sharedStrings.xml', sharedStringsXml);
+      zip.file(
+        'xl/worksheets/sheet1.xml',
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+          `<sheetData>${filasXml}</sheetData></worksheet>`
+      );
+
       const contenido = zip.generate({ type: 'base64', compression: 'DEFLATE' });
       const fecha = new Date().toISOString().slice(0, 10);
       const nombreArchivo = `Listado_de_cantidades_${fecha}.xlsx`;
@@ -1684,7 +1894,7 @@ export default function PreliminaresScreen() {
                       </View>
                       )
                     :
-                    ''}
+                    null}
                     </>
                   ) : (
                     <>
@@ -1775,7 +1985,7 @@ export default function PreliminaresScreen() {
                       </View>
                       )
                     :
-                    ''}
+                    null}
                     </>
                   )}
                 </View>

@@ -981,6 +981,49 @@ const exportarListado = async (obraIdExportacion, destino) => {
         return Number.isFinite(n) ? n : 0;
       };
 
+
+        // Es nuevo desde aquí ax6
+      const desgloseRecursos = await db.getAllAsync(`
+        SELECT
+          cr.IDRVariante,
+          cr.IDRecurso,
+          cr.Tipo,
+          cr.Norma AS coef_cantidad,
+
+          r.Tipo         AS tipo_recurso,
+          r.Recurso      AS recurso_nombre,
+          r.um           AS recurso_um,
+          r.precio       AS recurso_precio
+        FROM crvariantes cr
+        LEFT JOIN recursos r ON r.IDRecurso = cr.IDRecurso
+        WHERE cr.IDRVariante IN (
+          SELECT DISTINCT IDRVariante
+          FROM listadodecantidades
+          WHERE obra_id = ?
+        )
+      `, [obra_id]);
+
+      function cuantitativaDesdeTipo(tipo) {
+        const t = String(tipo ?? '').trim().toUpperCase();
+        // Por siglas
+        if (t === 'MAT') return 'MATERIALES';
+        if (t === 'TMO' || t === 'N') return 'MANO DE OBRA';
+        if (t === 'CUE' || t === 'E') return 'USO DE EQUIPOS';
+        // Por IDTipoRecurso (por si viene numérico o como string)
+        if (t === '1') return 'MATERIALES';
+        if (t === '2') return 'MANO DE OBRA';
+        if (t === '3') return 'USO DE EQUIPOS';
+        // Los suministros compuestos (S/J) requieren un desglose adicional.
+        return null;
+      }
+
+      const desglosePorVariante = new Map();
+      for (const recurso of desgloseRecursos) {
+        const key = String(recurso.IDRVariante);
+        if (!desglosePorVariante.has(key)) desglosePorVariante.set(key, []);
+        desglosePorVariante.get(key).push(recurso);
+      }
+
       const objetosdeObras_pcxoo = losObjetosdeObra.map(objetodeobra => {
         const renglonesFiltrados = listadeCantidades.filter(
           f => String(f.objetodeobra_id) === String(objetodeobra.objetodeobra_id)
@@ -988,45 +1031,69 @@ const exportarListado = async (obraIdExportacion, destino) => {
 
         // Map: cuantitativa -> { cuantitativa, renglones_pcxoo: [] }
         const cuantitativasMap = new Map();
+        const gruposPorCuantitativa = new Map();
         for (const c of CUANTITATIVAS) {
           cuantitativasMap.set(c, { cuantitativa: c, renglones_pcxoo: [] });
+          gruposPorCuantitativa.set(c, new Map());
         }
 
         for (const f of renglonesFiltrados) {
-          const cantidad = num(f.cantidad);
-          if (cantidad <= 0) continue;
+          const cantidadRenglon = num(f.cantidad);
+          if (cantidadRenglon <= 0) continue;
 
-          // Código y descripción del renglón
-          const codigo = f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante ?? '');
-          const descripcion = f.suministro_nombre
-            ? `${f.suministro_nombre}${Number(f.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`
-            : (f.RVariante ?? f.descripcion ?? '');
+          const varianteKey = String(f.IDRVariante ?? '');
+          const recursosDeVariante = desglosePorVariante.get(varianteKey) ?? [];
 
-          // Aportes por cuantitativa (Opción A: precio = CD correspondiente)
-          const aportes = [
-            { cuantitativa: 'MATERIALES',      cd: num(f.CDMateriales) },
-            { cuantitativa: 'MANO DE OBRA',    cd: num(f.CDManoObra)   },
-            { cuantitativa: 'USO DE EQUIPOS',  cd: num(f.CDUsoEquipos) },
-          ];
+          for (const r of recursosDeVariante) {
+            const cuantitativa =
+              cuantitativaDesdeTipo(r.tipo_recurso) ??
+              cuantitativaDesdeTipo(r.Tipo);
+            if (!cuantitativa) continue;
 
-          for (const { cuantitativa, cd } of aportes) {
-            if (cd <= 0) continue; // este renglón no aporta a esta cuantitativa
-            const importe = cd * cantidad;
-            cuantitativasMap.get(cuantitativa).renglones_pcxoo.push({
-              cod_pcxoo: codigo,
-              d_pcxoo: descripcion,
-              c_pcxoo: cantidad.toFixed(4),
-              u_pcxoo: f.um ?? '',
-              p_pcxoo: '$ ' + cd.toFixed(2),
-              i_pcxoo: '$ ' + importe.toFixed(2),
-            });
+            const coef = num(r.coef_cantidad);
+            if (coef <= 0) continue;
+
+            const cantidadRecurso = cantidadRenglon * coef;
+            const precioRecurso = num(r.recurso_precio);
+            const importeRecurso = cantidadRecurso * precioRecurso;
+            const codigo = String(r.IDRecurso ?? '');
+            const clave = JSON.stringify([codigo, precioRecurso]);
+            const grupos = gruposPorCuantitativa.get(cuantitativa);
+            const renglonAgrupado = grupos.get(clave);
+
+            if (renglonAgrupado) {
+              renglonAgrupado.cantidad += cantidadRecurso;
+              renglonAgrupado.importe += importeRecurso;
+            } else {
+              grupos.set(clave, {
+                cod_pcxoo: codigo,
+                d_pcxoo: r.recurso_nombre ?? '',
+                cantidad: cantidadRecurso,
+                u_pcxoo: r.recurso_um ?? '',
+                precio: precioRecurso,
+                importe: importeRecurso,
+              });
+            }
           }
         }
 
         gastototal += num(objetodeobra.subtotal);
 
         const cuantitativas_pcxoo = Array.from(cuantitativasMap.values())
-          .filter(c => c.renglones_pcxoo.length > 0);
+          .map(cuantitativa => ({
+            cuantitativa: cuantitativa.cuantitativa,
+            renglones_pcxoo: Array.from(
+              gruposPorCuantitativa.get(cuantitativa.cuantitativa).values()
+            ).map(renglon => ({
+              cod_pcxoo: renglon.cod_pcxoo,
+              d_pcxoo: renglon.d_pcxoo,
+              c_pcxoo: renglon.cantidad.toFixed(4),
+              u_pcxoo: renglon.u_pcxoo,
+              p_pcxoo: '$ ' + renglon.precio.toFixed(2),
+              i_pcxoo: '$ ' + renglon.importe.toFixed(2),
+            })),
+          }))
+          .filter(cuantitativa => cuantitativa.renglones_pcxoo.length > 0);
         console.log(cuantitativas_pcxoo);
         return {
           descripcion_oo_pcxoo: objetodeobra.objetodeobra,
