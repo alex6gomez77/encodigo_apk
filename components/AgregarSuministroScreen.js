@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { Alert } from '../utils/notifications';
 import { useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -171,7 +171,21 @@ export default function AgregarSuministroScreen() {
           onChangeText={setPeso}
           keyboardType="decimal-pad"
         />
-        <Button title="Guardar suministro" onPress={handleGuardar} />
+        
+        <Pressable
+          onPress={handleGuardar} 
+          style={{
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: '#4b86b4',
+            borderRadius: 5,
+            minHeight: 44,
+            paddingHorizontal: 14,
+            paddingVertical: 9,            
+          }}
+        >
+          <Text style={{color: '#fff'}}>Guardar</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );

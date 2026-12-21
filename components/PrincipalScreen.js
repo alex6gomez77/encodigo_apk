@@ -69,8 +69,7 @@ export default function PrincipalScreen() {
             </Pressable>
           </Link>
         </View>
-        <Text style={{color:'#fffb00', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>SOLO DE PRUEBA</Text>
-      
+        
 
       <View style={styles.resumenContainer2}>
 
@@ -184,7 +183,7 @@ export default function PrincipalScreen() {
         >
           <Link href="/SubCapitulos" asChild>
             <Pressable style={{alignItems: 'center'}}>
-            <FontAwesome5 name="angle-right" size={30} color="#192f6a" />
+            <FontAwesome5 name="folder-open" size={30} color="#192f6a" />
             <Text 
               style={styles.cabecera}
               adjustsFontSizeToFit

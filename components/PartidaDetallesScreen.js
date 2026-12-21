@@ -8,6 +8,7 @@ import {
   Switch,
   View,
 } from 'react-native';
+import { FontAwesome5 } from '@expo/vector-icons';
 import { Alert } from '../utils/notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -36,6 +37,7 @@ export default function PartidaDetallesScreen() {
   const [detalleEditando, setDetalleEditando] = useState(null);
   const [formDetalle, setFormDetalle] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const [elementosDesplegados, setElementosDesplegados] = useState(true);
 
   useEffect(() => {
     let cancelado = false;
@@ -246,7 +248,7 @@ export default function PartidaDetallesScreen() {
           detalleEditando.IDPresupuesto
         );
         if (importeCambio) await recalcularTotalesPadre(filas, 'Importe');
-        if (importeMOCambio) await recalcularTotalesPadre(filas, 'ImporteMO');
+        //if (importeMOCambio) await recalcularTotalesPadre(filas, 'ImporteMO');
 
         detallesActualizados = await db.getAllAsync(
           `SELECT pd.rowid AS detalleId, pd.IDObra, pd.IDPresupuesto, pd.IDPartida,
@@ -279,37 +281,43 @@ export default function PartidaDetallesScreen() {
     const importe = formatearValor(item.Importe);
     const importeMO = formatearValor(item.ImporteMO);
     const coeficiente = formatearValor(item.CoefAjuste);
+    const desplegar = esPartidaPrincipal ? 1 : elementosDesplegados ? 1 : 0;
 
     return (
-      <View style={[styles.detalle, esPartidaPrincipal && styles.partidaPrincipal]}>
-        <View style={styles.encabezadoDetalle}>
-          <Text style={styles.fila}>{item.Fila}</Text>
-          <Text style={[styles.concepto, esPartidaPrincipal && styles.conceptoPrincipal]}>
-            {String(item.Concepto ?? '').trim()}
-          </Text>
+
+      desplegar &&  (
+      
+        <View style={[styles.detalle, esPartidaPrincipal && styles.partidaPrincipal]}>
+          <View style={styles.encabezadoDetalle}>
+            <Text style={styles.fila}>{item.Fila}</Text>         
+            <Text style={[styles.concepto, esPartidaPrincipal && styles.conceptoPrincipal]}>
+              {String(item.Concepto ?? '').trim()} 
+            </Text>          
+          </View>
+          <View style={styles.valores}>
+            {importe !== null && (
+              <Text style={styles.valor}>Importe: ${importe}</Text>
+            )}
+            {importeMO !== null && (
+              <Text style={styles.valor}>Importe MO: ${importeMO}</Text>
+            )}
+            {coeficiente !== null && (
+              <Text style={styles.valor}>Coef. ajuste: {coeficiente}</Text>
+            )}
+          </View>
+          {Number(item.Activo) === 1 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Editar valores de la fila ${item.Fila}`}
+              onPress={() => iniciarEdicion(item)}
+              style={styles.botonEditar}
+            >
+              <Text style={styles.textoBotonEditar}>Editar Importe</Text>
+            </Pressable>
+          )}
         </View>
-        <View style={styles.valores}>
-          {importe !== null && (
-            <Text style={styles.valor}>Importe: ${importe}</Text>
-          )}
-          {importeMO !== null && (
-            <Text style={styles.valor}>Importe MO: ${importeMO}</Text>
-          )}
-          {coeficiente !== null && (
-            <Text style={styles.valor}>Coef. ajuste: {coeficiente}</Text>
-          )}
-        </View>
-        {Number(item.Activo) === 1 && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Editar valores de la fila ${item.Fila}`}
-            onPress={() => iniciarEdicion(item)}
-            style={styles.botonEditar}
-          >
-            <Text style={styles.textoBotonEditar}>Editar valores</Text>
-          </Pressable>
-        )}
-      </View>
+      
+    )
     );
   };
 
@@ -323,9 +331,23 @@ export default function PartidaDetallesScreen() {
       {obra && (
         <>
         <View style={styles.obra}>
+          <View>
           <Text style={styles.nombreObra}>{obra.obra}</Text>
           {!!obra.codigo && <Text style={styles.codigoObra}>{obra.codigo}</Text>}
           <Text style={styles.precioObra}>Precio: ${obra.precio ? obra.precio.toFixed(4) : '0.00'} </Text>
+          </View>
+          <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Desplegar o desacoplar SubPartidas"
+              onPress={() => setElementosDesplegados(!elementosDesplegados)}
+              style={styles.supplyRemoveButton}
+            >
+            { !elementosDesplegados ?
+              <FontAwesome5 name="chevron-up" size={14}  />
+              :
+              <FontAwesome5 name="chevron-down" size={14}  />
+            }
+          </Pressable>
         </View>
         
         </>
@@ -353,11 +375,11 @@ export default function PartidaDetallesScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContainer}>
-            <Text style={styles.modalTitle}>Editar valores de partida</Text>
+            <Text style={styles.modalTitle}>Editar Importe de la partida</Text>
             <Text style={styles.modalConcepto}>
               {detalleEditando?.Fila} - {String(detalleEditando?.Concepto ?? '').trim()}
             </Text>
-            <Text style={styles.notaCampos}>Deja un campo vacío para guardar NULL.</Text>
+            
             {formDetalle && (
               <>
                 <ScrollView
@@ -375,37 +397,9 @@ export default function PartidaDetallesScreen() {
                     keyboardType="decimal-pad"
                     selectTextOnFocus
                   />
-                  <Text style={styles.label}>Importe MO</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={formDetalle.importeMO}
-                    onChangeText={(importeMO) =>
-                      setFormDetalle((actual) => ({ ...actual, importeMO }))
-                    }
-                    keyboardType="decimal-pad"
-                    selectTextOnFocus
-                  />
-                  <Text style={styles.label}>Coeficiente de ajuste</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={formDetalle.coefAjuste}
-                    onChangeText={(coefAjuste) =>
-                      setFormDetalle((actual) => ({ ...actual, coefAjuste }))
-                    }
-                    keyboardType="decimal-pad"
-                    selectTextOnFocus
-                  />
-                  <View style={styles.estadoEditable}>
-                    <Text style={styles.label}>Activo</Text>
-                    <Switch
-                      value={formDetalle.activo}
-                      onValueChange={(activo) =>
-                        setFormDetalle((actual) => ({ ...actual, activo }))
-                      }
-                      trackColor={{ false: '#c7ccd1', true: '#8bb6d7' }}
-                      thumbColor={formDetalle.activo ? '#4b86b4' : '#f4f3f4'}
-                    />
-                  </View>
+                  
+                  
+                  
                 </ScrollView>
                 <View style={styles.botonesModal}>
                   <Pressable
@@ -453,6 +447,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginTop: 10,
     marginBottom: 4,
+    flexDirection: 'row',
+    paddingRight: 20
   },
   nombreObra: {
     color: '#192f6a',
@@ -529,8 +525,8 @@ const styles = StyleSheet.create({
   },
   modalContainer: {
     width: '100%',
-    height: '85%',
-    maxHeight: '85%',
+    height: '50%',
+    maxHeight: '50%',
     padding: 16,
     borderRadius: 10,
     backgroundColor: '#fff',
@@ -613,5 +609,13 @@ const styles = StyleSheet.create({
     color: '#667085',
     padding: 16,
     textAlign: 'center',
+  },
+  supplyRemoveButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+   // gap: 6,
+   // marginBottom: 6,
+    //paddingVertical: 4,
   },
 });

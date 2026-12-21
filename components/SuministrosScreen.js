@@ -215,6 +215,18 @@ export default function SuministrosScreen() {
     router.push('/AgregarSuministro');
   };
 
+
+  const eliminarSuministro = async (suministro) => {    
+    try {
+      await db.runAsync(`DELETE FROM recursos WHERE IDRecurso = ?;`, [suministro.IDRecurso]);
+      setDescripcionItem(null);
+      Alert.alert('Éxito', `Fue eliminado el Suministro. ${suministro.Recurso}`);
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : JSON.stringify(error);
+      Alert.alert('Error', `No se pudo eliminar el Suministro. ${detalle || String(error)}`);
+    }
+  }
+
   const seleccionarSuministro = async (suministro) => {
     suministro['MO'] = 0;
     suministro['EQ'] = 0;
@@ -450,6 +462,28 @@ export default function SuministrosScreen() {
                   ))}
                 </View>
               )}
+
+              {Number(descripcionItem.PrecioPropio) === 1 && (
+                
+                <Pressable
+                  onPress={() => eliminarSuministro(descripcionItem)} 
+                  style={{
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#ff0000',
+                    borderRadius: 5,
+                    minHeight: 44,
+                    paddingHorizontal: 14,
+                    paddingVertical: 9, 
+                    marginTop: 10           
+                  }}
+                >
+                  <Text style={{color: '#fff'}}>Eliminar Suministro</Text>
+                </Pressable>
+              
+              )}
+
+              
              
             </View>
           </View>

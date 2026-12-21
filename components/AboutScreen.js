@@ -17,7 +17,7 @@ export default function AboutScreen(){
             />
 
             <Text style={styles.subtitleText}>
-              SISTEMA DE CÓDIGOS DEL PRECONS III &{'\n'}CÁLCULO DE COSTO DIRECTO DE PRODUCCIÓN{'\n'}Versión: Beta {'\n'}( Build 08122026 )
+              SISTEMA DE CÓDIGOS DEL PRECONS III &{'\n'}CÁLCULO DE COSTO DIRECTO DE PRODUCCIÓN{'\n'}Versión: 1.0.20261218
             </Text>
 
            

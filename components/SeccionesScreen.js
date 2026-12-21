@@ -13,7 +13,7 @@ import ScreenHeader from './ScreenHeader';
 import { useSQLiteContext } from 'expo-sqlite';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { actualizarFiltro } from '../db/database.js';
+import { actualizarFiltro, eliminarFiltro } from '../db/database.js';
 import { usePersistentListSearch } from '../utils/usePersistentListSearch';
 
 

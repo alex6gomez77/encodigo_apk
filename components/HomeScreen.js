@@ -131,7 +131,7 @@ export default function HomeScreen() {
           resizeMode="contain"
         />       
         <Text style={styles.subtitleText}>
-          SISTEMA DE CÓDIGOS DEL PRECONS III &{'\n'} CÁLCULO DE COSTO DIRECTO DE PRODUCCIÓN{'\n'}Versión: Beta {'\n'}( Build 08122026 )
+          SISTEMA DE CÓDIGOS DEL PRECONS III &{'\n'} CÁLCULO DE COSTO DIRECTO DE PRODUCCIÓN{'\n'}Versión: 1.0.20261218
         </Text>   
      
 
@@ -139,8 +139,7 @@ export default function HomeScreen() {
         <Link href="/Principal" asChild>
           <Pressable>
             <Text style={styles.texto}>ACCEDER</Text>   
-           <Text style={{color:'#fffb00', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>SOLO DE PRUEBA</Text>     
-          </Pressable>
+           </Pressable>
         </Link>
 
      
@@ -233,7 +232,7 @@ const styles = StyleSheet.create({
     color: '#192f6a'
   },
   subtitleText: {
-    marginTop: 1,
+    marginTop: 10,
     color: '#192f6a',
     textAlign: 'center'
   },

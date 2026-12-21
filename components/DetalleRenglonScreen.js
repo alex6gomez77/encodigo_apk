@@ -12,11 +12,11 @@ import { obtenerDetallesDelRenglon, obtenerRenglonPorId, obtenerComponentesSumin
 import { useSuministroSelection } from '../contexts/SuministroSelectionContext';
 
 const resumenRenglon = [
-  ['Costo de Materiales', 'CDMateriales', true],
-  ['Horas Equipo', 'HorasEquipos'],
   ['Costo Uso de Equipos', 'CDUsoEquipos', true],
-  ['Horas Hombre', 'HorasHombre'],
+  ['Horas Equipo', 'HorasEquipos'],
   ['Costo Mano de Obra', 'CDManoObra', true],
+  ['Horas Hombre', 'HorasHombre'],
+  ['Costo de Materiales', 'CDMateriales', true],
   ['Horas Total', 'HorasTotal'],
 ];
 
@@ -120,7 +120,7 @@ export default function DetalleRenglonScreen() {
         <Text style={styles.message}>{errorCarga}</Text>
       ) : renglon ? (
         <>
-         <View style={{textAlign: 'right', alignItems: 'flex-end', paddingHorizontal: 5, backgroundColor: '#4b86b4', marginHorizontal: 20, borderRadius: 5}}>
+         <View style={{textAlign: 'right', alignItems: 'flex-end', paddingHorizontal: 5, marginHorizontal: 20,  borderBottomWidth: 1 , borderBottomColor: '#e0e0e0'}}>
             <View style={styles.checkboxRow}>
                 <Checkbox
                   value={conMateriales}
@@ -171,9 +171,9 @@ export default function DetalleRenglonScreen() {
                       style={styles.supplyRemoveButton}
                     >
                     { elementosDesplegados ?
-                      <FontAwesome5 name="arrow-circle-up" size={18} color="#4b86b4" />
+                      <FontAwesome5 name="chevron-up" size={14}  />
                       :
-                      <FontAwesome5 name="arrow-circle-down" size={18} color="#4b86b4" />
+                      <FontAwesome5 name="chevron-down" size={14}  />
                     }
                     </Pressable>
                   </View>
@@ -199,33 +199,31 @@ export default function DetalleRenglonScreen() {
               
               
               </View>
-
-            <Text style={styles.compositionTitle}>
-              ELEMENTOS DE COMPOSICIÓN {detalles.length}
-            </Text>
-            {detalles.length > 0 ? detalles.map((item, index) => (
-              <View
-                key={`${item.IDRecurso ?? 'recurso'}-${index}`}
-                style={styles.compositionItem}
-              >
-                <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 0, justifyContent: 'space-between'}}>
-                  <Text style={styles.resourceType}>
-                    {Number(item.PrecioPropio) === 1
-                      ? 'SUMINISTRO DE PRECIO PROPIO'
-                      : item.tiporecurso}
+            <View style={{ marginTop: 10, padding: 8, backgroundColor: '#f5f7fa', borderRadius: 6 }}>
+              <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#192f6a', marginBottom: 6 }}>
+                Componentes del Renglón Constructivo {detalles.length}
+              </Text>
+              {detalles.length > 0 ? detalles.map((item, index) => (
+                <View
+                  key={`${item.IDRecurso ?? 'recurso'}-${index}`}
+                  style={{paddingVertical: 4, borderBottomWidth: index < detalles.length - 1 ? 1 : 0, borderBottomColor: '#e0e0e0'}}
+                >
+                    <Text style={styles.resourceType}>
+                      {Number(item.PrecioPropio) === 1
+                        ? 'SUMINISTRO DE PRECIO PROPIO'
+                        : item.tiporecurso}
+                    </Text>
+                  
+                  <Text style={styles.resourceName}>{item.Recurso}</Text>
+                  <Text style={{ fontSize: 11, color: '#555' }}> 
+                    {item.IDRecurso} · Norma: {Number(item.Norma ?? 0).toFixed(4)} x {item.umedicion || item.UM || '—'}
+                             {item.Precio ? ` · $${Number(item.Precio).toFixed(2)}` : ''}
                   </Text>
-                  <Text style={{fontSize: 10}}> {item.IDRecurso}</Text>
                 </View>
-                <Text style={styles.resourceName}>{item.Recurso}</Text>
-                <Text style={styles.resourceDetails}>
-                  {item.Precio ? `Precio: $${Number(item.Precio?? 0).toFixed(2)} | ` : ''}                 
-                  Norma: {Number(item.Norma?? 0).toFixed(4)} x {item.umedicion}
-                  {item.Peso ? ` | Peso: ${item.Peso} kg` : ''}
-                </Text>
-              </View>
-            )) : (
-              <Text style={styles.message}>Este renglón no tiene elementos de composición.</Text>
-            )}
+              )) : (
+                <Text style={styles.message}>Este renglón no tiene elementos de composición.</Text>
+              )}
+            </View>
           </View>
           )}
 
@@ -291,7 +289,7 @@ export default function DetalleRenglonScreen() {
                    </Text>
                    {componentesSuministro.length > 0 && (
                      <View style={{ marginTop: 10, padding: 8, backgroundColor: '#f5f7fa', borderRadius: 6 }}>
-                       <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#192f6a', marginBottom: 6 }}>Componentes del suministro:</Text>
+                       <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#192f6a', marginBottom: 6 }}>Componentes del suministro {componentesSuministro.length}</Text>
                        {componentesSuministro.map((c, i) => (
                          <View key={i} style={{ paddingVertical: 4, borderBottomWidth: i < componentesSuministro.length - 1 ? 1 : 0, borderBottomColor: '#e0e0e0' }}>
                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#353535' }}>{c.Recurso}</Text>
@@ -388,20 +386,18 @@ const styles = StyleSheet.create({
   },
   summaryItem: {
     flex: 1,
-    minWidth: '46%',
+    minWidth: '40%',
     alignItems: 'center',
-    backgroundColor: '#ebf8fd',
+    backgroundColor: '#f5f7fa',
     borderRadius: 5,
-    paddingHorizontal: 2,
-    paddingVertical: 2,
-    marginTop: 2,
   },
   summaryLabel: {
     textAlign: 'center',
+    fontSize: 12
   },
   summaryValue: {
-    fontSize: 14,
-  //  fontWeight: 'bold',
+    fontSize: 12,
+    fontWeight: 'bold',
     textAlign: 'center',
   },
   compositionTitle: {
@@ -411,10 +407,10 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   compositionItem: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    marginVertical: 5,
+    //backgroundColor: '#fff',
+    //borderRadius: 8,
+   // paddingHorizontal: 12,
+    //marginVertical: 5,
   },
   supplySection: {
     marginHorizontal: 5,
@@ -467,10 +463,10 @@ const styles = StyleSheet.create({
   resourceType: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#192f6a',
+    //color: '#192f6a',
   },
   resourceName: {
-    fontSize: 14,
+    fontSize: 12,
     marginBottom: 0,
   },
   resourceDetails: {
@@ -514,6 +510,6 @@ const styles = StyleSheet.create({
   checkboxLabel: {
     fontSize: 12,
     flexShrink: 1,
-    color: '#fff'
+   // color: '#fff'
   },
 });

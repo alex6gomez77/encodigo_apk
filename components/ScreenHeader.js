@@ -77,7 +77,6 @@ export default function ScreenHeader({
         <View style={styles.textBlock}>
           <View style={styles.row}>
             <Text style={styles.leftText}>ENCODIGO</Text>
-            <Text style={{color:'#fffb00', textAlign: 'center', fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 5}}>PRUEBA</Text>
             <Text style={styles.rightText}>PRECONS III</Text>
           </View>
           <View style={styles.row}>
@@ -145,5 +144,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
     color: "#192f6a",
     textAlign: "right",
+
+   // color:'#fffb00',  fontWeight: 'bold', backgroundColor: 'red', paddingHorizontal: 5, borderRadius: 3
   },
 });

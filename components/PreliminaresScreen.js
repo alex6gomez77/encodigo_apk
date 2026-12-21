@@ -251,6 +251,7 @@ export default function PreliminaresScreen() {
         setLaObra(obra ?? {});
         setTodos(total);
         setRenglones(primeros);
+
         setOffset(primeros.length);
         setHayMas(primeros.length < total);
         setCadenafiltro(elFiltro?.filtro ?? '');
@@ -315,7 +316,7 @@ export default function PreliminaresScreen() {
     };
 
     cambiarTodosRCaNuevoObjeto();
-  }, [selectedObjeto, objetoOrigenParaCambio, db, obra_id, laObra?.id]);
+  }, [selectedObjeto, objetoOrigenParaCambio, db, laObra?.id]);
 
   // Siempre recargar al entrar a la pantalla (useFocusEffect)
   useFocusEffect(
@@ -392,7 +393,7 @@ export default function PreliminaresScreen() {
       objetodeobra_activo?.objetodeobra_activo ?? losobjetosdeobras[0]?.id
     );
 
-    setModalAgregarAObraVisible(true);
+   // setModalAgregarAObraVisible(true);
   };
 
   const abrirModalDetalles = async (item) => {
@@ -424,11 +425,11 @@ export default function PreliminaresScreen() {
     limpiarCampos();
     setModalVisible(false);
     setModalDetalleVisible(false);
-    setModalAgregarAObraVisible(false);
+    //setModalAgregarAObraVisible(false);
   }
 
   function handleCancelarAgregandoAObra() {
-    setModalAgregarAObraVisible(false);
+    //setModalAgregarAObraVisible(false);
   }
 
   // ✅ FIX 8: firma de agregarRCalObra unificada con la del import
@@ -456,7 +457,7 @@ export default function PreliminaresScreen() {
       if (String(obra_id) === String(laObra.id)) {
         setRenglonesAsignados(await obtenerRenglonesAsignados(db, obra_id));
       }
-      setModalAgregarAObraVisible(false);
+      //setModalAgregarAObraVisible(false);
       Alert.alert(
         'Renglón constructivo añadido',
         `Se añadió con éxito el renglón constructivo ${elementoSeleccionado.IDRVariante} a la obra.`
@@ -529,7 +530,8 @@ export default function PreliminaresScreen() {
   };
 
   const actualizarNivel = async (orden, listadoId) =>{
-    return await db.runAsync(`UPDATE listadodecantidades SET listadodecantidades.orden = ? WHERE listadodecantidades.id = ?`, [orden, listadoId]);
+    const resultado = await db.runAsync(`UPDATE listadodecantidades SET orden = ? WHERE id = ?`, [orden, listadoId]);
+    return resultado;
   };
 
   const subirNivelRenglon = async (renglon) => {
@@ -545,17 +547,23 @@ export default function PreliminaresScreen() {
                                     'SELECT listadodecantidades.* FROM listadodecantidades WHERE obra_id = ? AND objetodeobra_id = ? AND  orden = ? ',
                                     [renglon.obra_id, renglon.objetodeobra_id, orden - 1]
                                   );
+    
     if(!renglonanterior){
        Alert.alert('Error', 'No se encontró el renglón anterior.');
        return;
     }
-    await actualizarNivel(orden, renglonanterior.id);
-    await actualizarNivel(orden - 1, renglon.asignacion_id);
-     Alert.alert(
+    
+    await actualizarNivel(orden, renglonanterior?.id);    
+    await actualizarNivel((orden - 1), renglon.asignacion_id);    
+    //swipeableRefs.current.get(String(renglon.asignacion_id))?.close();
+    cargarInicial();
+    /*
+    Alert.alert(
       'Operación Exitosa',
       'Se subió el nivel del renglón con éxito',
       [{ text: 'OK' }]
     );
+    */
    }
     
     return;
@@ -585,11 +593,15 @@ export default function PreliminaresScreen() {
     }
     await actualizarNivel(orden, renglonsiguiente.id);
     await actualizarNivel(orden + 1, renglon.asignacion_id);
+    //swipeableRefs.current.get(String(renglon.asignacion_id))?.close();
+    cargarInicial();
+    /*
      Alert.alert(
       'Operación Exitosa',
       'Se bajó el nivel del renglón con éxito',
       [{ text: 'OK' }]
     );
+    */
    }
     
     return;
@@ -1359,9 +1371,7 @@ export default function PreliminaresScreen() {
         renglon.cantidad,
         precioCalculado,
         precioCalculado,
-        `Renglón Importado el ${fecha} ${
-          renglon.IDRecurso ? ', con el Suministro ' + renglon.descripcion : ''
-        }`,
+        `Renglón Importado el ${fecha}`,
         renglon.IDRecurso,
         renglon.um || 'u',
         renglon.descripcion,
@@ -1595,11 +1605,18 @@ export default function PreliminaresScreen() {
         count={renglonesAsignados.length}
         onBack={() => router.back()}
       />
-
-      <Text style={styles.headerFiltro}>
-        {laObra.obra ? laObra.obra.toUpperCase() : ''}
-      </Text>
-
+      <View style={{flexDirection: 'row', justifyContent: 'space-around', marginRight: 35}}>
+        <Text style={styles.headerFiltro}>
+          {laObra.obra ? laObra.obra.toUpperCase() : ''}
+        </Text>
+        
+        <Link href="/Obras" asChild>
+          <Pressable style={{alignItems: 'center'}}>
+          <FontAwesome5 name="building" size={30} color="#192f6a" />          
+          </Pressable>
+        </Link>
+        
+      </View>
       
 
       <View style={styles.assignedListTitle}>

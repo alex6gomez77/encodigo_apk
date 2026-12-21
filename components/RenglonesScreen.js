@@ -126,6 +126,32 @@ export default function RenglonesScreen() {
         count={todos}
         onBack={() => router.back()}
       />
+      <View style={styles.quickAccessContainer}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ir a Secciones"
+          onPress={() => router.push('/Secciones')}
+          style={styles.quickAccessButton}
+        >
+          <FontAwesome5 name="th-large" size={16} color="#192f6a" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ir a Capítulos"
+          onPress={() => router.push('/Capitulos')}
+          style={styles.quickAccessButton}
+        >
+          <FontAwesome5 name="book" size={16} color="#192f6a" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ir a Subcapítulos"
+          onPress={() => router.push('/SubCapitulos')}
+          style={styles.quickAccessButton}
+        >
+          <FontAwesome5 name="folder-open" size={16} color="#192f6a" />
+        </Pressable>
+      </View>
       <View style={styles.searchContainer}>
         <FontAwesome5 name="search" size={16} color="#667085" />
         <TextInput
@@ -149,44 +175,10 @@ export default function RenglonesScreen() {
           </Pressable>
         )}
       </View>
-      <View style={styles.quickAccessContainer}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Ir a Secciones"
-          onPress={() => router.push('/Secciones')}
-          style={styles.quickAccessButton}
-        >
-          <FontAwesome5 name="th-large" size={16} color="#192f6a" />
-          <Text style={styles.quickAccessText} numberOfLines={1} adjustsFontSizeToFit>
-            Secciones
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Ir a Capítulos"
-          onPress={() => router.push('/Capitulos')}
-          style={styles.quickAccessButton}
-        >
-          <FontAwesome5 name="book" size={16} color="#192f6a" />
-          <Text style={styles.quickAccessText} numberOfLines={1} adjustsFontSizeToFit>
-            Capítulos
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Ir a Subcapítulos"
-          onPress={() => router.push('/SubCapitulos')}
-          style={styles.quickAccessButton}
-        >
-          <FontAwesome5 name="folder-open" size={16} color="#192f6a" />
-          <Text style={styles.quickAccessText} numberOfLines={1} adjustsFontSizeToFit>
-            Subcapítulos
-          </Text>
-        </Pressable>
-      </View>
+      
       {filtroVisible
         ?
-          <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 30}}   >
+          <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingRight: 20}}   >
             <Text style={commonStyles.headerFiltro}>
               Filtrados por {cadenafiltro}
             </Text>
@@ -284,12 +276,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     marginHorizontal: 12,
-    marginBottom: 8,
+    marginBottom: 0,
   },
   quickAccessButton: {
     flex: 1,
     minWidth: 0,
-    minHeight: 52,
+    minHeight: 32,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,

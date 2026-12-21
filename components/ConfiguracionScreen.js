@@ -70,7 +70,7 @@ export default function ConfiguracionScreen() {
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.intro}>
-          <Text style={styles.introTitle}>Todo en un mismo lugar</Text>
+          
           <Text style={styles.introDescription}>
             Administración de catálogos y preferencias de la aplicación.
           </Text>
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   section: {
-    marginBottom: 22,
+    margin: 22,
   },
   sectionTitle: {
     color: '#68758a',

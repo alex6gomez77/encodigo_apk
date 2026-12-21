@@ -208,7 +208,11 @@ const datosCargadosRef = useRef(false);
         setRenglonesAsignados(losRenglonesAsignados?.cantidad || 0);
         setRenglon(renglonBaseLocal);
 
+        
+
         if (asignadoLocal) {
+          //ax6
+          setIrAPreliminares(true);
           setRenglonAsignado(asignadoLocal);
           setCantidad(String(asignadoLocal.cantidad ?? '1'));
           
@@ -484,7 +488,7 @@ const datosCargadosRef = useRef(false);
       />
  
       {!!obraId && <Text style={styles.headerText}>{obraNombre.toUpperCase()}</Text>}              
-      <View style={{textAlign: 'right', alignItems: 'flex-end', paddingHorizontal: 5, backgroundColor: '#4b86b4', marginHorizontal: 20, borderRadius: 5}}>
+      <View style={{textAlign: 'right', alignItems: 'flex-end', paddingHorizontal: 5,  marginHorizontal: 20,  borderBottomWidth: 1 , borderBottomColor: '#e0e0e0'}}>
         <View style={styles.checkboxRow}>
           <Checkbox
             value={conMateriales}
@@ -802,7 +806,7 @@ const styles = StyleSheet.create({
   checkboxLabel: {
     fontSize: 12,
     flexShrink: 1,
-    color: '#fff'
+   // color: '#fff'
   },
   checkboxLabel2: {
     fontSize: 14,

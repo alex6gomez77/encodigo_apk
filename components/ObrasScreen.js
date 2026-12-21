@@ -821,9 +821,12 @@ const exportarListado = async (obraIdExportacion, destino) => {
     const data = {
       obra1: fObra,
       obra2: fObra,
+      obra_oo_pcxoo: fObra,
       costo: '$ ' + Number(obraData.precio ?? 0).toFixed(4),
+      costo_oo_pcxoo: '$ ' + Number(obraData.precio ?? 0).toFixed(4),
       perfil: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
       perfil2: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
+      perfil_oo_pcxoo: obraData.PerfilSalarial || 'SIN INCREMENTO DE LA TARIFA SALARIAL VIGENTE',
       elaboradopor: obraData.nombreelaborado || '',
       cargoelaboradopor: obraData.cargoelaborado || '',
       aprobadopor: obraData.nombreaprobado || '',
@@ -958,6 +961,69 @@ const exportarListado = async (obraIdExportacion, destino) => {
     data.objetosdeobra = objetosdeObras;
     data.gastototal = gastototal.toFixed(2);
 
+
+
+    //Aquí va la Programación Cuantitativa por Objetos de Obra
+    // Agrupar por Cuantitativas
+    const cuantitativas_pcxooMap = new Map(["USO DE EQUIPOS", "MANO DE OBRA", "MATERIALES"]);
+
+    const objetosdeObras_pcxoo = losObjetosdeObra.map(objetodeobra => {
+      const renglonesFiltrados = listadeCantidades.filter(
+        f => String(f.objetodeobra_id) === String(objetodeobra.objetodeobra_id)
+      );
+      
+      //console.log('renglonesFiltrados', renglonesFiltrados);
+      renglonesFiltrados.forEach(f => {
+       
+
+        // 2. Clave de Sección (Jerarquía)
+        const seccionKey = `${f.IDSobreGrupo || ''} ${f.SobreGrupo || ''} | ${f.IDGrupo || ''} ${f.Grupo || ''} | ${f.IDSubGrupo || ''} ${f.SubGrupo || ''}`;
+        const etapaObj = etapasMap.get(etapaKey);
+        
+        if (!etapaObj.seccionesMap.has(seccionKey)) {
+          etapaObj.seccionesMap.set(seccionKey, {
+            codigo_sc: f.IDSobreGrupo ? String(f.IDSobreGrupo) : '',
+            seccion: f.SobreGrupo ?? '',
+            codigo_cp: f.IDGrupo ? String(f.IDGrupo) : '',
+            capitulo: f.Grupo ?? '',
+            codigo_sb: f.IDSubGrupo ? String(f.IDSubGrupo) : '',
+            subcapitulo: f.SubGrupo ?? '',
+            renglones: [] // Aquí irán los renglones de esta jerarquía
+          });
+        }
+
+        // 3. Datos del Renglón
+        const cantidadRC = Number(f.cantidad ?? 0);
+        const precioRC = f.suministro_nombre ? Number(f.precioRecurso ?? 0) : Number(f.precio ?? 0);
+        const importeRC = cantidadRC * precioRC;
+
+        etapaObj.seccionesMap.get(seccionKey).renglones.push({
+          codigo_rc: f.IDRecurso ? String(f.IDRecurso) : String(f.IDRVariante),
+          descripcion_rc: f.suministro_nombre
+            ? `${f.suministro_nombre}${Number(f.suministro_precio_propio) === 1 ? ' (SUMINISTRO DE PRECIO PROPIO)' : ''}`
+            : f.RVariante ?? '',
+          c_rc: cantidadRC.toFixed(4),
+          u_rc: f.um ?? '',
+          p_rc: '$ ' + precioRC.toFixed(2),
+          i_rc: '$ ' + importeRC.toFixed(2),
+        });
+      });
+
+      gastototal += Number(objetodeobra.subtotal ?? 0);
+
+      // Convertimos los Maps a Arrays para docxtemplater
+      const cuantitativas_pcxooArray = Array.from(cuantitativas_pcxooMap.values()).map(etapa => ({
+        etapa: etapa.etapa,
+        secciones: Array.from(etapa.seccionesMap.values())
+      }));
+
+      return {        
+        descripcion_oo_pcxoo: objetodeobra.objetodeobra,
+        cuantitativas_pcxoo: cuantitativas_pcxooArray
+      };
+    });
+
+    //Hasta aquí la Programación Cuantitativa por Objetos de Obra
     
 
     // ─────────────────────────────────────────────
@@ -1842,7 +1908,7 @@ const exportarListado = async (obraIdExportacion, destino) => {
             <Text style={{ fontSize: 12, paddingTop: 8, color: '#666' }} >
                {obra.codigo || ""} 
             </Text>
-            <Link href={{ pathname: '/Preliminares', params: { obraId: String(obra.id) } }} asChild >
+            <Link href={{ pathname: '/Preliminares', params: { obraId: String(obra.id), refrescar: 'false'  } }} asChild >
               <TouchableOpacity>
                 <Text style={{ color: '#192f6a',  fontSize: 14, fontWeight: '800'}} >{obra.obra.toUpperCase()}</Text> 
               </TouchableOpacity>
@@ -1854,22 +1920,22 @@ const exportarListado = async (obraIdExportacion, destino) => {
                 Cliente: {obra.cliente}
               </Text>
 
-            <View style={{ flexDirection: 'row',  gap: 2, marginTop: 4, marginBottom: 2 }}>
+            <View style={{ flexDirection: 'row',  gap: 2, marginTop: 2, marginBottom: 2, justifyContent: 'space-between' }}>
               <View style={{ alignItems: 'center', flex: 1, minWidth: 60 }}>
                 <Text style={{ fontSize: 14, color: '#666' }}>Precio</Text>
                 <Text style={{ fontSize: 14, fontWeight: 'bold' }}>  ${Number(obra.precio ?? 0).toFixed(2)}</Text>
               </View>
-               <View style={{ alignItems: 'center', flex: 1, minWidth: 60  }}>
-                <Text style={{ fontSize: 14, color: '#666' }}>Objetos</Text>
+               <View style={{ alignItems: 'center', flex: 1, minWidth: 20, textAlign: 'center'  }}>
+                <Text style={{ fontSize: 14, color: '#666' }}>OO</Text>
                 <Text style={{ fontSize: 14 }}> {Number(obra.objetos_asignados ?? 0)}</Text>
               </View>
-              <View style={{ alignItems: 'center', flex: 1, minWidth: 60  }}>
-                <Text style={{ fontSize: 14, color: '#666' }}>Renglones </Text>
+              <View style={{ alignItems: 'center', flex: 1, minWidth: 40, textAlign: 'center'  }}>
+                <Text style={{ fontSize: 14, color: '#666' }}>RC </Text>
                 <Text style={{ fontSize: 14 }}> {Number(obra.renglones_asignados ?? 0)}</Text>
               </View> 
-              <View style={{ alignItems: 'center', flex: 1, minWidth: 60  }}>
-                <Text style={{ fontSize: 14, color: '#666' }}>Perfil </Text>
-                <Text style={{ fontSize: 14 }}> {Number(obra.Incremento ?? 1)}</Text>
+              <View style={{ alignItems: 'center', flex: 1, minWidth: 20, textAlign: 'center'  }}>
+                <Text style={{ fontSize: 14, color: '#666', textAlign: 'center' }}>PS </Text>
+                <Text style={{ fontSize: 14,  textAlign: 'center' }}> {Number(obra.Incremento ?? 1)}</Text>
               </View> 
             </View> 
 
@@ -2068,7 +2134,7 @@ const exportarListado = async (obraIdExportacion, destino) => {
           </View>
 
           <View style={styles.formSection}>
-            <Text style={styles.formSectionTitle}>Coeficientes de distribución (%)</Text>
+            <Text style={styles.formSectionTitle}>Coeficientes de distribución</Text>
             <Text style={styles.label}>Gastos asociados a la producción</Text>
             <TextInput
               style={styles.input}
@@ -2284,7 +2350,7 @@ const styles = StyleSheet.create({
   obraItem: { padding: 12, borderBottomWidth: 1, borderColor: '#ccc' },
   obraCodigo: { fontWeight: 'bold', fontSize: 16, marginBottom: 4 },
 
-  modalContainer: { paddingHorizontal: 20, backgroundColor: '#f9f9f9', marginBottom: 20, paddingVertical: 10 },
+  modalContainer: { paddingHorizontal: 20, backgroundColor: '#f9f9f9', marginBottom: 40, paddingVertical: 20 },
   modalTitle: { fontSize: 22, fontWeight: 'bold', marginBottom: 12, textAlign: 'center' },
   formSection: {
     marginTop: 12,

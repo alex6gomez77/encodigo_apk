@@ -187,7 +187,7 @@ export default function AyudaScreen() {
 
         <Text style={styles.sectionTitle}>Control de versiones</Text>
         <Text style={styles.versionTitle}>
-          Versión (APK) Beta (Build 08122026)
+          Versión (APK) 1.0.20261218
         </Text>
         <Text style={styles.listItem}>• Primera versión para Android.</Text>
         <Text style={styles.versionTitle}>Versión (PC) 1.1.0 (31/05/2025)</Text>

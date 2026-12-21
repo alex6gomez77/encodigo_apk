@@ -845,6 +845,9 @@ export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0
         else throw new Error(`El tipo de recurso ${tipo || '(vacío)'} no es compatible.`);
       }
 
+      //solo se deben usar los CDUsoEquipos de los Renglones Constructivos, no de los Suministros.
+      //CDUsoEquipos = 0;
+
       peso = Number(recurso.Peso ?? 0);
       if (!Number.isFinite(peso)) {
         throw new Error(`El peso del recurso ${IDRecurso} no es válido.`);
@@ -1613,7 +1616,7 @@ export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
   }
 
   const perfilObra = await db.getFirstAsync(
-    `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento, obras.p100utilidades
+    `SELECT COALESCE(perfilsalarial.Incremento, 1) AS Incremento, obras.p100utilidades, obras.p100osde, obras.p100gastosgeneralesadministracion
      FROM obras
      LEFT JOIN perfilsalarial
        ON perfilsalarial.IDPerfilSalarial = obras.perfilsalarial_id
@@ -1725,12 +1728,27 @@ export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
   const fila7 = fila5 + importe6;
   await upsertImporte('7', fila7);
 
-  const fila9 = importe6 + importe8;
+  const p100gastosgeneralesadministracion = num(perfilObra.p100gastosgeneralesadministracion, 1);
+  let fila8;
+  if(perfilObra.p100gastosgeneralesadministracion ){ 
+  fila8 = (fila1 + fila2 + fila3 + importe4 - importe1_2) * p100gastosgeneralesadministracion ;
+  await upsertImporte('8', fila8);
+  await db.runAsync(`UPDATE partidaDetalles SET Importe = null
+     WHERE IDObra = ? AND Fila IN ('4.1','4.2','4.3','4.4','4.5','4.6', '4.7', '4.8', '4.9', '4.10', '4.11','4.12','4.13','4.14','4.15','4.16')`,
+    obraId);
+  } else fila8 = importe8;
+  
+
+  const fila9 = importe6 + fila8;
   await upsertImporte('9', fila9);
+
+  const p100osde = num(perfilObra.p100osde, 1);
+  const fila12 = (fila1 + fila2 + fila3 + importe4 - importe1_2) * p100osde;
+  await upsertImporte('12', fila12);
 
   // Fila 14: según lógica original = 8 + (10..13)
   // Si debe incluir 6, usar: fila14 = fila9 + importe10_13
-  const fila14 = importe8 + importe10_13;
+  const fila14 = fila8 + importe10_13;
   await upsertImporte('14', fila14);
 
   const fila15 = fila5 + fila9 + importe10_13;
@@ -1760,7 +1778,7 @@ export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
     `SELECT * FROM partidaDetalles WHERE IDObra = ?`,
     obraId
   );
-  console.log('partidaDetalles ', partidaDetalles);
+  //console.log('partidaDetalles ', partidaDetalles);
 
   return {
     importeMateriales: fila1_1,
@@ -1809,6 +1827,8 @@ export const recalcularListadoCantidadesParaObra = async (
       renglon.IDRecurso,
       incremento
     );
+
+    
     const precio =
       costos.CDMOEquipos +
       (Number(renglon.cm) === 1 ? costos.CDMateriales : 0);
@@ -1840,9 +1860,11 @@ export const recalcularListadoCantidadesParaObra = async (
     }
 
     precioTotalObra += cantidad * precio;
+    /*
     if (typeof onProgress === 'function') {
       await onProgress(index + 1, renglones.length);
     }
+      */
   }
 
   await db.runAsync(
@@ -1924,9 +1946,11 @@ export const actualizarImportesMOPartidaDetalles = async (
       }
       fila.ImporteMO = valor;
       completados += 1;
+      /*
       if (typeof onProgress === 'function') {
         await onProgress(completados, filas.length);
       }
+        */
     };
 
     for (const fila of filasPresupuesto) {
@@ -1934,9 +1958,11 @@ export const actualizarImportesMOPartidaDetalles = async (
       const importe = leerImporteMO(fila);
       if (importe === null) {
         completados += 1;
+        /*
         if (typeof onProgress === 'function') {
           await onProgress(completados, filas.length);
         }
+          */
         continue;
       }
       const importeActualizado = importe * factor;
@@ -2001,6 +2027,10 @@ export const agregarRCalObra = async (
     IDRVariante,
     IDRecurso
   );
+
+  //console.log('Costo:', costosDirectos);
+
+
   const incluyeMateriales = Number(conMateriales) === 1;
   const precioCalculado =
     costosDirectos.CDMOEquipos +
@@ -2084,9 +2114,10 @@ export const obtenerRenglonesAsignados = (db, obraId) => {
      WHERE listadodecantidades.obra_id = ?
      ORDER BY 
               listadodecantidades.objetodeobra_id ASC,
+              COALESCE(listadodecantidades.orden, 999999) ASC,
               COALESCE(listadodecantidades.desglozado_padre_id, listadodecantidades.id) ASC,
               CASE WHEN listadodecantidades.desglozado = 1 THEN 0 ELSE 1 END ASC,
-              COALESCE(listadodecantidades.orden, 999999) ASC,
+              
               listadodecantidades.rowid ASC`,
     obraId
   );
