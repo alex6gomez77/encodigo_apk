@@ -983,7 +983,46 @@ const exportarListado = async (obraIdExportacion, destino) => {
 
 
         // Es nuevo desde aquí ax6
-      const desgloseRecursos = await db.getAllAsync(`
+      const desgloseRenglones = await db.getAllAsync(`
+        SELECT
+          crv.IDRVariante,
+          crv.IDRecurso,
+          crv.Tipo,
+          crv.Norma AS coef_cantidad,
+
+          r.Tipo         AS tipo_recurso,
+          r.Recurso      AS recurso_nombre,
+          r.um           AS recurso_um,
+          r.precio       AS recurso_precio
+        FROM crvariantes crv
+        LEFT JOIN recursos r ON r.IDRecurso = crv.IDRecurso
+        WHERE crv.IDRVariante IN (
+          SELECT DISTINCT IDRVariante
+          FROM listadodecantidades
+          WHERE obra_id = ?
+        )
+      `, [obra_id]);
+
+      async function desgloseRecursos (IDRVariante) {
+        return await db.getAllAsync(`
+          SELECT            
+            cr.IDRecurso,          
+            cr.Norma AS coef_cantidad,
+            r.Tipo         AS tipo_recurso,
+            r.Recurso      AS recurso_nombre,
+            r.um           AS recurso_um,
+            r.precio       AS recurso_precio            
+          FROM crecursos cr
+            LEFT JOIN recursos r ON r.IDRecurso = cr.IDRecurso
+          WHERE cr.IDRecursoNorma IN (
+            SELECT crv.IDRecurso
+            FROM crvariantes crv
+            WHERE crv.IDRVariante  = ?         
+        )
+        `, [IDRVariante]);
+      }
+
+      /**const desgloseRecursos = await db.getAllAsync(`
         SELECT
           cr.IDRVariante,
           cr.IDRecurso,
@@ -1001,14 +1040,13 @@ const exportarListado = async (obraIdExportacion, destino) => {
           FROM listadodecantidades
           WHERE obra_id = ?
         )
-      `, [obra_id]);
-
+      `, [obra_id]); */
       function cuantitativaDesdeTipo(tipo) {
         const t = String(tipo ?? '').trim().toUpperCase();
         // Por siglas
         if (t === 'MAT') return 'MATERIALES';
-        if (t === 'TMO' || t === 'N') return 'MANO DE OBRA';
-        if (t === 'CUE' || t === 'E') return 'USO DE EQUIPOS';
+        if (t === 'TMO') return 'MANO DE OBRA';
+        if (t === 'CUE') return 'USO DE EQUIPOS';
         // Por IDTipoRecurso (por si viene numérico o como string)
         if (t === '1') return 'MATERIALES';
         if (t === '2') return 'MANO DE OBRA';
@@ -1018,11 +1056,22 @@ const exportarListado = async (obraIdExportacion, destino) => {
       }
 
       const desglosePorVariante = new Map();
-      for (const recurso of desgloseRecursos) {
+      for (const recurso of desgloseRenglones) {
+        console.log('El Recurso: ', recurso);
         const key = String(recurso.IDRVariante);
         if (!desglosePorVariante.has(key)) desglosePorVariante.set(key, []);
         desglosePorVariante.get(key).push(recurso);
+
+        //hallar aquí el desgloce de recursos para ese renglón
+        for (const suministro of desgloseRecursos(recurso.IDRVariante)) {
+          console.log('El Suministro: ', suministro);          
+          desglosePorVariante.get(key).push(suministro);
+        }
       }
+
+      
+
+      console.log('desglosePorVariante', desglosePorVariante);
 
       const objetosdeObras_pcxoo = losObjetosdeObra.map(objetodeobra => {
         const renglonesFiltrados = listadeCantidades.filter(
@@ -1038,10 +1087,12 @@ const exportarListado = async (obraIdExportacion, destino) => {
         }
 
         for (const f of renglonesFiltrados) {
+          console.log('renglon Filtrado', f);
           const cantidadRenglon = num(f.cantidad);
           if (cantidadRenglon <= 0) continue;
 
           const varianteKey = String(f.IDRVariante ?? '');
+          //const varianteKey = String(f.IDRecurso ?? '');
           const recursosDeVariante = desglosePorVariante.get(varianteKey) ?? [];
 
           for (const r of recursosDeVariante) {
