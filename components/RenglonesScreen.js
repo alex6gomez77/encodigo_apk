@@ -200,7 +200,7 @@ export default function RenglonesScreen() {
           </Text>
        </View>
       : 
-      ''
+      null
       
       }
     <FlatList

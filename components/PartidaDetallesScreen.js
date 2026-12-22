@@ -281,43 +281,39 @@ export default function PartidaDetallesScreen() {
     const importe = formatearValor(item.Importe);
     const importeMO = formatearValor(item.ImporteMO);
     const coeficiente = formatearValor(item.CoefAjuste);
-    const desplegar = esPartidaPrincipal ? 1 : elementosDesplegados ? 1 : 0;
+    const mostrarDetalle = esPartidaPrincipal || elementosDesplegados;
+    if (!mostrarDetalle) return null;
 
     return (
-
-      desplegar &&  (
-      
-        <View style={[styles.detalle, esPartidaPrincipal && styles.partidaPrincipal]}>
-          <View style={styles.encabezadoDetalle}>
-            <Text style={styles.fila}>{item.Fila}</Text>         
-            <Text style={[styles.concepto, esPartidaPrincipal && styles.conceptoPrincipal]}>
-              {String(item.Concepto ?? '').trim()} 
-            </Text>          
-          </View>
-          <View style={styles.valores}>
-            {importe !== null && (
-              <Text style={styles.valor}>Importe: ${importe}</Text>
-            )}
-            {importeMO !== null && (
-              <Text style={styles.valor}>Importe MO: ${importeMO}</Text>
-            )}
-            {coeficiente !== null && (
-              <Text style={styles.valor}>Coef. ajuste: {coeficiente}</Text>
-            )}
-          </View>
-          {Number(item.Activo) === 1 && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Editar valores de la fila ${item.Fila}`}
-              onPress={() => iniciarEdicion(item)}
-              style={styles.botonEditar}
-            >
-              <Text style={styles.textoBotonEditar}>Editar Importe</Text>
-            </Pressable>
+      <View style={[styles.detalle, esPartidaPrincipal && styles.partidaPrincipal]}>
+        <View style={styles.encabezadoDetalle}>
+          <Text style={styles.fila}>{item.Fila}</Text>
+          <Text style={[styles.concepto, esPartidaPrincipal && styles.conceptoPrincipal]}>
+            {String(item.Concepto ?? '').trim()}
+          </Text>
+        </View>
+        <View style={styles.valores}>
+          {importe !== null && (
+            <Text style={styles.valor}>Importe: ${importe}</Text>
+          )}
+          {importeMO !== null && (
+            <Text style={styles.valor}>Importe MO: ${importeMO}</Text>
+          )}
+          {coeficiente !== null && (
+            <Text style={styles.valor}>Coef. ajuste: {coeficiente}</Text>
           )}
         </View>
-      
-    )
+        {Number(item.Activo) === 1 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Editar valores de la fila ${item.Fila}`}
+            onPress={() => iniciarEdicion(item)}
+            style={styles.botonEditar}
+          >
+            <Text style={styles.textoBotonEditar}>Editar Importe</Text>
+          </Pressable>
+        )}
+      </View>
     );
   };
 
