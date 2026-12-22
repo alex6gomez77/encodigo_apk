@@ -36,6 +36,8 @@ import {
   obtenerObraActiva,
   establecerObraActiva,
   obtenerObjetosdeobras,
+  obtenerObjetosDeObra,
+  guardarDatosObjetoDeObra,
   obtenerObjetodeobraActivo,
   establecerObjetodeobraActivo, // ✅ FIX 6: import que faltaba
   agregarRCalObra,
@@ -68,12 +70,21 @@ export default function PreliminaresScreen() {
   const [laObra, setLaObra] = useState({});
   const [renglones, setRenglones] = useState([]);
   const [renglonesAsignados, setRenglonesAsignados] = useState([]);
+  const [objetosDeObra, setObjetosDeObra] = useState([]);
+  const [unidadesMedidaObjeto, setUnidadesMedidaObjeto] = useState([]);
+  const [modalDatosObjetoVisible, setModalDatosObjetoVisible] = useState(false);
+  const [objetoDatos, setObjetoDatos] = useState(null);
+  const [cantidadObjeto, setCantidadObjeto] = useState('1');
+  const [unidadObjeto, setUnidadObjeto] = useState('u');
   const [objetodeobraExportar, setObjetodeobraExportar] = useState(null);
   const totalesPorObjeto = useMemo(() => {
     const totales = new Map();
     for (const r of renglonesAsignados) {
       const objetoId = String(r.objetodeobra_id ?? 'default');
-      const costo = ((r.IDRecurso ? Number(r.precioRecurso ?? 0) : Number(r.precio ?? 0)) * Number(r.cantidad ?? 0)) || 0;
+      const precio = r.IDRecurso
+        ? Number(r.precioRecurso ?? r.precio ?? 0)
+        : Number(r.precio ?? 0);
+      const costo = (precio * Number(r.cantidad ?? 0)) || 0;
       totales.set(objetoId, (totales.get(objetoId) ?? 0) + costo);
     }
     return totales;
@@ -96,8 +107,13 @@ export default function PreliminaresScreen() {
     };
 
   const costoTotalObra = useMemo(
-    () => [...totalesPorObjeto.values()].reduce((total, costo) => total + costo, 0),
-    [totalesPorObjeto]
+    () => [...totalesPorObjeto.entries()].reduce((total, [objetoId, precio]) => {
+      const objeto = objetosDeObra.find(
+        (item) => String(item.objetodeobra_id) === objetoId
+      );
+      return total + precio * Number(objeto?.cantidad ?? 1);
+    }, 0),
+    [totalesPorObjeto, objetosDeObra]
   );
   const [renglonesOrdenados, setRenglonesOrdenados] = useState([]);
   const [offset, setOffset] = useState(0);
@@ -111,7 +127,6 @@ export default function PreliminaresScreen() {
   const [cadenafiltro, setCadenafiltro] = useState([]);
   const [modalCambiarOOVisible, setModalCambiarOOVisible] = useState(false);
   const [itemACambiar, setItemACambiar] = useState(null);
-  const [objetosDeObra, setObjetosDeObra] = useState([]);
   const [objetoDestino, setObjetoDestino] = useState('');
   const { lalicencia, licenciaEstado } = useLicencia();
   const { selectedObjeto, setSelectedObjeto } = useObjetoSelection();
@@ -161,6 +176,42 @@ export default function PreliminaresScreen() {
   const [ordenCambiado, setOrdenCambiado] = useState(false);
   const filtroRef = useRef(null);
   const swipeableRefs = useRef(new Map());
+
+  const cargarObjetosDeObra = useCallback(async (id = laObra?.id) => {
+    if (id == null) {
+      setObjetosDeObra([]);
+      return;
+    }
+    try {
+      setObjetosDeObra(await obtenerObjetosDeObra(db, id));
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : String(error);
+      Alert.alert('Error', `No se pudieron cargar los objetos de la obra. ${detalle}`);
+    }
+  }, [db, laObra?.id]);
+
+  useEffect(() => {
+    let activa = true;
+    db.getAllAsync(
+      `SELECT um, unidadmedida, umedicion
+       FROM unidadesmedidas
+       ORDER BY unidadmedida COLLATE NOCASE, um`
+    ).then((unidades) => {
+      if (activa) setUnidadesMedidaObjeto(unidades);
+    }).catch((error) => {
+      if (activa) {
+        const detalle = error instanceof Error ? error.message : String(error);
+        Alert.alert('Error', `No se pudieron cargar las unidades de medida. ${detalle}`);
+      }
+    });
+    return () => {
+      activa = false;
+    };
+  }, [db]);
+
+  useEffect(() => {
+    cargarObjetosDeObra();
+  }, [cargarObjetosDeObra, renglonesAsignados]);
 
   const renglonesVisibles = useMemo(() => {
     return renglonesAsignados.filter((item, index) => {
@@ -285,12 +336,28 @@ export default function PreliminaresScreen() {
           setObjetoOrigenParaCambio(null);
           return;
         }
-        await db.runAsync(
-          'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE obra_id = ? AND objetodeobra_id = ?',
-          selectedObjeto.id,
-          idObra,
-          objetoOrigenParaCambio
-        );
+        await db.withTransactionAsync(async () => {
+          await db.runAsync(
+            'UPDATE listadodecantidades SET objetodeobra_id = ? WHERE obra_id = ? AND objetodeobra_id = ?',
+            selectedObjeto.id,
+            idObra,
+            objetoOrigenParaCambio
+          );
+          await db.runAsync(
+            `DELETE FROM obra_objetosdeobras
+             WHERE obra_id = ? AND objetodeobra_id = ?
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM listadodecantidades
+                 WHERE listadodecantidades.obra_id = ?
+                   AND listadodecantidades.objetodeobra_id = ?
+               )`,
+            idObra,
+            objetoOrigenParaCambio,
+            idObra,
+            objetoOrigenParaCambio
+          );
+        });
         const asignados = await obtenerRenglonesAsignados(db, idObra);
         setRenglonesAsignados(asignados);
         setSelectedObjeto(null);
@@ -415,6 +482,50 @@ export default function PreliminaresScreen() {
     setObjetodeobra_id(value);
   };
 
+  const abrirDatosObjetoDeObra = (objeto) => {
+    setObjetoDatos(objeto);
+    setCantidadObjeto(String(objeto.cantidad ?? 1));
+    setUnidadObjeto(String(objeto.um ?? 'u'));
+    setModalDatosObjetoVisible(true);
+  };
+
+  const cerrarDatosObjetoDeObra = () => {
+    setModalDatosObjetoVisible(false);
+    setObjetoDatos(null);
+  };
+
+  const guardarDatosDelObjetoDeObra = async () => {
+    const cantidadNormalizada = Number(cantidadObjeto.trim().replace(',', '.'));
+    if (!Number.isFinite(cantidadNormalizada) || cantidadNormalizada <= 0) {
+      Alert.alert('Validación', 'La cantidad del objeto debe ser mayor que cero.');
+      return;
+    }
+    if (!unidadesMedidaObjeto.some((unidad) => String(unidad.um) === String(unidadObjeto))) {
+      Alert.alert('Validación', 'Seleccione una unidad de medida válida.');
+      return;
+    }
+    if (laObra?.id == null || objetoDatos?.objetodeobra_id == null) {
+      Alert.alert('Error', 'No se pudo identificar la obra o el objeto seleccionado.');
+      return;
+    }
+
+    try {
+      await guardarDatosObjetoDeObra(
+        db,
+        laObra.id,
+        objetoDatos.objetodeobra_id,
+        cantidadNormalizada,
+        String(unidadObjeto)
+      );
+      await actualizarImportesPartidasDesdeListado(db, laObra.id);
+      await cargarObjetosDeObra(laObra.id);
+      cerrarDatosObjetoDeObra();
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : String(error);
+      Alert.alert('Error', `No se pudieron guardar los datos del objeto. ${detalle}`);
+    }
+  };
+
   function handleCancelar() {
     limpiarCampos();
     setModalVisible(false);
@@ -482,7 +593,6 @@ export default function PreliminaresScreen() {
             try {
               await eliminarObjetosDeLaObra(db, laObra.id, objeto.objetodeobra_id);
               setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
-              await actualizarPrecioObra(db, laObra.id);
             } catch (error) {
               Alert.alert(
                 'Error',
@@ -508,7 +618,6 @@ export default function PreliminaresScreen() {
             try {
               await eliminarRenglonAsignado(db, laObra.id, renglon.asignacion_id);
               setRenglonesAsignados(await obtenerRenglonesAsignados(db, laObra.id));
-               await actualizarPrecioObra(db, laObra.id);
             } catch (error) {
               const detalle =
                 error instanceof Error ? error.message : JSON.stringify(error);
@@ -1618,6 +1727,52 @@ export default function PreliminaresScreen() {
           
         </View>
 
+      {objetosDeObra.length > 0 && (
+        <View style={styles.objetosResumen}>
+          <Text style={styles.objetosResumenTitle}>OBJETOS DE ESTA OBRA</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.objetosResumenLista}
+          >
+            {objetosDeObra.map((objeto) => {
+              const precio = Number(
+                totalesPorObjeto.get(String(objeto.objetodeobra_id)) ?? 0
+              );
+              const cantidadObjetoActual = Number(objeto.cantidad ?? 1);
+              return (
+                <View
+                  key={String(objeto.objetodeobra_id)}
+                  style={styles.objetoResumenCard}
+                >
+                  <Text style={styles.objetoResumenNombre} numberOfLines={2}>
+                    {objeto.objetodeobra}
+                  </Text>
+                  <Text style={styles.objetoResumenDetalle}>
+                    Cantidad: {cantidadObjetoActual} {objeto.unidadmedida || objeto.um}
+                  </Text>
+                  <Text style={styles.objetoResumenDetalle}>
+                    Precio unitario: ${precio.toFixed(2)}
+                  </Text>
+                  <Text style={styles.objetoResumenImporte}>
+                    Importe: ${(cantidadObjetoActual * precio).toFixed(2)}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Definir cantidad y unidad de ${objeto.objetodeobra}`}
+                    onPress={() => abrirDatosObjetoDeObra(objeto)}
+                    style={styles.objetoResumenEditar}
+                  >
+                    <FontAwesome5 name="edit" size={13} color="#ffffff" />
+                    <Text style={styles.objetoResumenEditarTexto}>Cantidad y unidad</Text>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
       <View style={styles.listModeContainer}>
         <View>
           <Pressable
@@ -2638,6 +2793,71 @@ export default function PreliminaresScreen() {
         </View>
       </Modal>
 
+      {/* ===== MODAL DATOS DEL OBJETO DE OBRA ===== */}
+      <Modal
+        visible={modalDatosObjetoVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={cerrarDatosObjetoDeObra}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <Text style={styles.modalTitle}>Datos del objeto de obra</Text>
+            <Text style={styles.objetoDatosNombre}>{objetoDatos?.objetodeobra}</Text>
+            <Text style={styles.label}>Cantidad del objeto</Text>
+            <TextInput
+              accessibilityLabel="Cantidad del objeto de obra"
+              style={styles.input}
+              keyboardType="decimal-pad"
+              value={cantidadObjeto}
+              onChangeText={setCantidadObjeto}
+            />
+            <Text style={styles.label}>Unidad de medida</Text>
+            <View style={styles.pickerWrapper}>
+              <NativePicker
+                selectedValue={unidadObjeto}
+                onValueChange={(value) => setUnidadObjeto(String(value))}
+              >
+                {unidadesMedidaObjeto.map((unidad) => (
+                  <NativePicker.Item
+                    key={unidad.um}
+                    label={`${unidad.unidadmedida || unidad.um}${unidad.umedicion ? ` (${unidad.umedicion})` : ''}`}
+                    value={String(unidad.um)}
+                  />
+                ))}
+              </NativePicker>
+            </View>
+            <Text style={styles.objetoDatosImporte}>
+              Precio unitario calculado: $
+              {Number(
+                totalesPorObjeto.get(String(objetoDatos?.objetodeobra_id)) ?? 0
+              ).toFixed(2)}
+            </Text>
+            <Text style={styles.objetoDatosImporte}>
+              Importe estimado: $
+              {(
+                Number(cantidadObjeto.trim().replace(',', '.')) *
+                Number(totalesPorObjeto.get(String(objetoDatos?.objetodeobra_id)) ?? 0)
+              ).toFixed(2)}
+            </Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={commonStyles.buttonAgregar}
+                onPress={guardarDatosDelObjetoDeObra}
+              >
+                <Text style={commonStyles.buttonTextAgregar}>GUARDAR</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={commonStyles.buttonCancelar}
+                onPress={cerrarDatosObjetoDeObra}
+              >
+                <Text style={commonStyles.buttonTextAgregar}>CANCELAR</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* ===== MODAL CAMBIAR OBJETO DE OBRA ===== */}
       <Modal
         visible={modalCambiarOOVisible}
@@ -2927,6 +3147,79 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     flexDirection: 'row',
     paddingHorizontal: 15
+  },
+  objetosResumen: {
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  objetosResumenTitle: {
+    color: '#667085',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    paddingHorizontal: 12,
+    paddingBottom: 5,
+  },
+  objetosResumenLista: {
+    paddingHorizontal: 8,
+    gap: 8,
+  },
+  objetoResumenCard: {
+    width: 230,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#dce4f0',
+    borderRadius: 8,
+    backgroundColor: '#f8faff',
+  },
+  objetoResumenNombre: {
+    color: '#192f6a',
+    fontSize: 14,
+    fontWeight: '700',
+    minHeight: 34,
+  },
+  objetoResumenDetalle: {
+    color: '#475467',
+    fontSize: 12,
+    marginTop: 3,
+  },
+  objetoResumenImporte: {
+    color: '#192f6a',
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  objetoResumenEditar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 34,
+    marginTop: 8,
+    borderRadius: 5,
+    backgroundColor: '#4b86b4',
+  },
+  objetoResumenEditarTexto: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  objetoDatosNombre: {
+    color: '#192f6a',
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  objetoDatosImporte: {
+    color: '#475467',
+    fontSize: 14,
+    marginTop: 8,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 16,
   },
   exportButton: {
     flexDirection: 'row',

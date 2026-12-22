@@ -38,6 +38,7 @@ import {
   establecerObraActiva,
   insertarDetallesPartidaPlantilla,
   obtenerIncrementoPerfilSalarial,
+  obtenerObjetosDeObra,
   obtenerObras,
   obtenerObrasFiltradas,
   obtenerRenglonesAsignados,
@@ -778,20 +779,12 @@ const exportarListado = async (obraIdExportacion, destino) => {
       throw new Error('No se encontró la obra solicitada.');
     }
 
-    const losObjetosdeObra = await db.getAllAsync(`
-      SELECT
-        listadodecantidades.objetodeobra_id,
-        objetosdeobras.objetodeobra,
-        SUM(listadodecantidades.precio * listadodecantidades.cantidad) AS subtotal
-      FROM listadodecantidades
-      INNER JOIN objetosdeobras ON objetosdeobras.id = listadodecantidades.objetodeobra_id
-      WHERE listadodecantidades.obra_id = ?
-      GROUP BY listadodecantidades.objetodeobra_id
-    `, [obra_id]);
+    const losObjetosdeObra = await obtenerObjetosDeObra(db, obra_id);
 
     const listadeCantidades = await db.getAllAsync(`
       SELECT
         listadodecantidades.*,
+        COALESCE(obra_objetosdeobras.cantidad, 1) AS cantidad_objeto,
         rvariantes.RVariante,
         subgrupos.IDSubGrupo, subgrupos.SubGrupo,
         grupos.IDGrupo, grupos.Grupo,
@@ -800,6 +793,9 @@ const exportarListado = async (obraIdExportacion, destino) => {
         recursos.IDRecurso, recursos.Recurso AS suministro_nombre,
         COALESCE(recursos.PrecioPropio, 0) AS suministro_precio_propio
       FROM listadodecantidades
+      LEFT JOIN obra_objetosdeobras
+        ON obra_objetosdeobras.obra_id = listadodecantidades.obra_id
+       AND obra_objetosdeobras.objetodeobra_id = listadodecantidades.objetodeobra_id
       LEFT JOIN rvariantes ON rvariantes.IDRVariante = listadodecantidades.IDRVariante
       LEFT JOIN subgrupos ON subgrupos.IDSubGrupo = rvariantes.IDSubGrupo
       LEFT JOIN grupos ON grupos.IDGrupo = subgrupos.IDGrupo
@@ -949,7 +945,10 @@ const exportarListado = async (obraIdExportacion, destino) => {
         });
       });
 
-      gastototal += Number(objetodeobra.subtotal ?? 0);
+      const precioObjeto = Number(objetodeobra.precio ?? 0);
+      const cantidadObjeto = Number(objetodeobra.cantidad ?? 1);
+      const importeObjeto = cantidadObjeto * precioObjeto;
+      gastototal += importeObjeto;
 
       // Convertimos los Maps a Arrays para docxtemplater
       const etapasArray = Array.from(etapasMap.values()).map(etapa => ({
@@ -960,10 +959,10 @@ const exportarListado = async (obraIdExportacion, destino) => {
       return {
         codigo_oo: objetodeobra.objetodeobra_id,
         descripcion_oo: objetodeobra.objetodeobra,
-        c_oo: '1.000',
-        u_oo: 'U',
-        precio_oo: '$ ' + Number(objetodeobra.subtotal ?? 0).toFixed(2),
-        importe_oo: '$ ' + Number(objetodeobra.subtotal ?? 0).toFixed(2),
+        c_oo: cantidadObjeto.toFixed(3),
+        u_oo: objetodeobra.um ?? '',
+        precio_oo: '$ ' + precioObjeto.toFixed(2),
+        importe_oo: '$ ' + importeObjeto.toFixed(2),
         etapas: etapasArray
       };
     });
@@ -984,94 +983,64 @@ const exportarListado = async (obraIdExportacion, destino) => {
 
         // Es nuevo desde aquí ax6
       const desgloseRenglones = await db.getAllAsync(`
-        SELECT
-          crv.IDRVariante,
-          crv.IDRecurso,
-          crv.Tipo,
-          crv.Norma AS coef_cantidad,
-
-          r.Tipo         AS tipo_recurso,
-          r.Recurso      AS recurso_nombre,
-          r.um           AS recurso_um,
-          r.precio       AS recurso_precio
-        FROM crvariantes crv
-        LEFT JOIN recursos r ON r.IDRecurso = crv.IDRecurso
-        WHERE crv.IDRVariante IN (
-          SELECT DISTINCT IDRVariante
-          FROM listadodecantidades
-          WHERE obra_id = ?
+        WITH recursosDeVariante AS (
+          SELECT crv.IDRVariante, crv.IDRecurso, crv.Norma
+          FROM crvariantes crv
+          WHERE crv.IDRVariante IN (
+            SELECT DISTINCT IDRVariante
+            FROM listadodecantidades
+            WHERE obra_id = ?
+          )
         )
+        SELECT
+          rv.IDRVariante,
+          r.IDRecurso,
+          rv.Norma AS coef_cantidad,
+          r.Tipo AS tipo_recurso,
+          r.Recurso AS recurso_nombre,
+          r.UM AS recurso_um,
+          r.Precio AS recurso_precio
+        FROM recursosDeVariante rv
+        INNER JOIN recursos r ON r.IDRecurso = rv.IDRecurso
+        WHERE r.Tipo NOT IN ('S', 'J')
+
+        UNION ALL
+
+        SELECT
+          rv.IDRVariante,
+          componente.IDRecurso,
+          rv.Norma * cr.Norma AS coef_cantidad,
+          componente.Tipo AS tipo_recurso,
+          componente.Recurso AS recurso_nombre,
+          componente.UM AS recurso_um,
+          componente.Precio AS recurso_precio
+        FROM recursosDeVariante rv
+        INNER JOIN recursos compuesto ON compuesto.IDRecurso = rv.IDRecurso
+        INNER JOIN crecursos cr ON cr.IDRecursoNorma = compuesto.IDRecurso
+        INNER JOIN recursos componente ON componente.IDRecurso = cr.IDRecurso
+        WHERE compuesto.Tipo IN ('S', 'J')
       `, [obra_id]);
 
-      async function desgloseRecursos (IDRVariante) {
-        return await db.getAllAsync(`
-          SELECT            
-            cr.IDRecurso,          
-            cr.Norma AS coef_cantidad,
-            r.Tipo         AS tipo_recurso,
-            r.Recurso      AS recurso_nombre,
-            r.um           AS recurso_um,
-            r.precio       AS recurso_precio            
-          FROM crecursos cr
-            LEFT JOIN recursos r ON r.IDRecurso = cr.IDRecurso
-          WHERE cr.IDRecursoNorma IN (
-            SELECT crv.IDRecurso
-            FROM crvariantes crv
-            WHERE crv.IDRVariante  = ?         
-        )
-        `, [IDRVariante]);
-      }
-
-      /**const desgloseRecursos = await db.getAllAsync(`
-        SELECT
-          cr.IDRVariante,
-          cr.IDRecurso,
-          cr.Tipo,
-          cr.Norma AS coef_cantidad,
-
-          r.Tipo         AS tipo_recurso,
-          r.Recurso      AS recurso_nombre,
-          r.um           AS recurso_um,
-          r.precio       AS recurso_precio
-        FROM crvariantes cr
-        LEFT JOIN recursos r ON r.IDRecurso = cr.IDRecurso
-        WHERE cr.IDRVariante IN (
-          SELECT DISTINCT IDRVariante
-          FROM listadodecantidades
-          WHERE obra_id = ?
-        )
-      `, [obra_id]); */
-      function cuantitativaDesdeTipo(tipo) {
+      function cuantitativaDesdeTipo(tipo, unidad) {
         const t = String(tipo ?? '').trim().toUpperCase();
+        const um = String(unidad ?? '').trim().toLowerCase();
         // Por siglas
         if (t === 'MAT') return 'MATERIALES';
-        if (t === 'TMO') return 'MANO DE OBRA';
+        if (t === 'TMO') return um === 'hh' ? 'MANO DE OBRA' : null;
         if (t === 'CUE') return 'USO DE EQUIPOS';
         // Por IDTipoRecurso (por si viene numérico o como string)
         if (t === '1') return 'MATERIALES';
-        if (t === '2') return 'MANO DE OBRA';
-        if (t === '3') return 'USO DE EQUIPOS';
-        // Los suministros compuestos (S/J) requieren un desglose adicional.
+        if (t === '2' || t === 'N') return um === 'hh' ? 'MANO DE OBRA' : null;
+        if (t === '3' || t === 'E') return 'USO DE EQUIPOS';
         return null;
       }
 
       const desglosePorVariante = new Map();
       for (const recurso of desgloseRenglones) {
-        console.log('El Recurso: ', recurso);
         const key = String(recurso.IDRVariante);
         if (!desglosePorVariante.has(key)) desglosePorVariante.set(key, []);
         desglosePorVariante.get(key).push(recurso);
-
-        //hallar aquí el desgloce de recursos para ese renglón
-        for (const suministro of desgloseRecursos(recurso.IDRVariante)) {
-          console.log('El Suministro: ', suministro);          
-          desglosePorVariante.get(key).push(suministro);
-        }
       }
-
-      
-
-      console.log('desglosePorVariante', desglosePorVariante);
 
       const objetosdeObras_pcxoo = losObjetosdeObra.map(objetodeobra => {
         const renglonesFiltrados = listadeCantidades.filter(
@@ -1096,15 +1065,17 @@ const exportarListado = async (obraIdExportacion, destino) => {
           const recursosDeVariante = desglosePorVariante.get(varianteKey) ?? [];
 
           for (const r of recursosDeVariante) {
-            const cuantitativa =
-              cuantitativaDesdeTipo(r.tipo_recurso) ??
-              cuantitativaDesdeTipo(r.Tipo);
+            const cuantitativa = cuantitativaDesdeTipo(
+              r.tipo_recurso ?? r.Tipo,
+              r.recurso_um
+            );
             if (!cuantitativa) continue;
 
             const coef = num(r.coef_cantidad);
             if (coef <= 0) continue;
 
-            const cantidadRecurso = cantidadRenglon * coef;
+            const cantidadRecurso =
+              cantidadRenglon * num(f.cantidad_objeto ?? 1) * coef;
             const precioRecurso = num(r.recurso_precio);
             const importeRecurso = cantidadRecurso * precioRecurso;
             const codigo = String(r.IDRecurso ?? '');
