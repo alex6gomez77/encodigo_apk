@@ -21,6 +21,12 @@ const secciones = [
         ruta: '/Suministros',
       },
       {
+        icon: 'layer-group',
+        label: 'Etapas',
+        descripcion: 'Administra las etapas de obra',
+        ruta: '/Etapas',
+      },
+      {
         icon: 'clipboard-list',
         label: 'Objetos de Obra',
         descripcion: 'Organiza los objetos',
