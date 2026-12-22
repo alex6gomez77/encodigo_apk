@@ -71,6 +71,114 @@ export const obtenerObjetodeobraActivo = (db) => {
     'SELECT objetodeobra_activo FROM generales ORDER BY id LIMIT 1');
 };
 
+export const obtenerObjetosDeObra = (db, obraId) => {
+  return db.getAllAsync(
+    `WITH objetosAsignados AS (
+       SELECT obra_id, objetodeobra_id
+       FROM obra_objetosdeobras
+       WHERE obra_id = ?
+       UNION
+       SELECT obra_id, objetodeobra_id
+       FROM listadodecantidades
+       WHERE obra_id = ?
+     )
+     SELECT
+       objetosAsignados.objetodeobra_id,
+       objetosdeobras.objetodeobra,
+       COALESCE(obra_objetosdeobras.cantidad, 1) AS cantidad,
+       COALESCE(obra_objetosdeobras.um, 'u') AS um,
+       unidadesmedidas.unidadmedida,
+       unidadesmedidas.umedicion,
+       COALESCE(SUM(
+         COALESCE(listadodecantidades.cantidad, 0) *
+         CASE
+           WHEN NULLIF(TRIM(COALESCE(listadodecantidades.IDRecurso, '')), '') IS NOT NULL
+             THEN COALESCE(listadodecantidades.precioRecurso, listadodecantidades.precio, 0)
+           ELSE COALESCE(listadodecantidades.precio, 0)
+         END
+       ), 0) AS precio
+     FROM objetosAsignados
+     INNER JOIN objetosdeobras
+       ON objetosdeobras.id = objetosAsignados.objetodeobra_id
+     LEFT JOIN obra_objetosdeobras
+       ON obra_objetosdeobras.obra_id = objetosAsignados.obra_id
+      AND obra_objetosdeobras.objetodeobra_id = objetosAsignados.objetodeobra_id
+     LEFT JOIN unidadesmedidas
+       ON unidadesmedidas.um = obra_objetosdeobras.um
+     LEFT JOIN listadodecantidades
+       ON listadodecantidades.obra_id = objetosAsignados.obra_id
+      AND listadodecantidades.objetodeobra_id = objetosAsignados.objetodeobra_id
+     GROUP BY
+       objetosAsignados.objetodeobra_id,
+       objetosdeobras.objetodeobra,
+       obra_objetosdeobras.cantidad,
+       obra_objetosdeobras.um,
+       unidadesmedidas.unidadmedida,
+       unidadesmedidas.umedicion
+     ORDER BY objetosdeobras.objetodeobra COLLATE NOCASE`,
+    obraId,
+    obraId
+  );
+};
+
+export const guardarDatosObjetoDeObra = async (db, obraId, objetoId, cantidad, um) => {
+  const cantidadNumerica = Number(cantidad);
+  if (!Number.isSafeInteger(Number(obraId)) || !Number.isSafeInteger(Number(objetoId))) {
+    throw new Error('La obra o el objeto de obra no es válido.');
+  }
+  if (!Number.isFinite(cantidadNumerica) || cantidadNumerica <= 0) {
+    throw new Error('La cantidad del objeto debe ser mayor que cero.');
+  }
+  if (typeof um !== 'string' || !um.trim()) {
+    throw new Error('Seleccione una unidad de medida.');
+  }
+
+  await db.withTransactionAsync(async () => {
+    const obra = await db.getFirstAsync('SELECT id FROM obras WHERE id = ?', Number(obraId));
+    const objeto = await db.getFirstAsync(
+      'SELECT id FROM objetosdeobras WHERE id = ?',
+      Number(objetoId)
+    );
+    const unidad = await db.getFirstAsync(
+      'SELECT um FROM unidadesmedidas WHERE um = ?',
+      um.trim()
+    );
+    if (!obra || !objeto || !unidad) {
+      throw new Error('La obra, el objeto o la unidad de medida ya no está disponible.');
+    }
+
+    const existente = await db.getFirstAsync(
+      `SELECT obra_id
+       FROM obra_objetosdeobras
+       WHERE obra_id = ? AND objetodeobra_id = ?`,
+      Number(obraId),
+      Number(objetoId)
+    );
+    const resultado = existente
+      ? await db.runAsync(
+          `UPDATE obra_objetosdeobras
+           SET cantidad = ?, um = ?
+           WHERE obra_id = ? AND objetodeobra_id = ?`,
+          cantidadNumerica,
+          um.trim(),
+          Number(obraId),
+          Number(objetoId)
+        )
+      : await db.runAsync(
+          `INSERT INTO obra_objetosdeobras
+             (obra_id, objetodeobra_id, cantidad, um)
+           VALUES (?, ?, ?, ?)`,
+          Number(obraId),
+          Number(objetoId),
+          cantidadNumerica,
+          um.trim()
+        );
+    if (resultado.changes !== 1) {
+      throw new Error('La base de datos no confirmó los datos del objeto de obra.');
+    }
+  });
+};
+
 export const cantidadRenglonesAsignados = (db) => {
   return db.getFirstAsync(
     `SELECT COUNT(listadodecantidades.id) as cantidad 
@@ -628,6 +736,30 @@ const columnasExistentes = await db.getAllAsync('PRAGMA table_info(obras)');
       }
     }
 
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS obra_objetosdeobras (
+        obra_id INTEGER NOT NULL,
+        objetodeobra_id INTEGER NOT NULL,
+        cantidad REAL NOT NULL DEFAULT 1,
+        um TEXT NOT NULL DEFAULT 'u',
+        PRIMARY KEY (obra_id, objetodeobra_id)
+      )
+    `);
+    if (tablaListadodecantidades) {
+      await db.runAsync(`
+        INSERT OR IGNORE INTO obra_objetosdeobras
+          (obra_id, objetodeobra_id, cantidad, um)
+        SELECT DISTINCT
+          listadodecantidades.obra_id,
+          listadodecantidades.objetodeobra_id,
+          1,
+          'u'
+        FROM listadodecantidades
+        INNER JOIN objetosdeobras
+          ON objetosdeobras.id = listadodecantidades.objetodeobra_id
+      `);
+    }
+
     const tablaRecursos = await db.getFirstAsync(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'recursos'"
     );
@@ -730,12 +862,31 @@ export const obtenerObrasFiltradas = async (db, tablaId, limite = 50, offset = 0
     LEFT JOIN clientes ON clientes.id = obras.cliente_id
     LEFT JOIN perfilsalarial ON perfilsalarial.IDPerfilsalarial = obras.perfilsalarial_id
     LEFT JOIN (
-      SELECT obra_id,
-             COUNT(DISTINCT objetodeobra_id) AS objetos,
-             COUNT(*) AS renglones,
-             SUM(CAST(cantidad AS REAL) * CAST(precio AS REAL)) AS precio
-      FROM listadodecantidades
-      GROUP BY obra_id
+      SELECT
+        objetosPorObra.obra_id,
+        COUNT(DISTINCT objetosPorObra.objetodeobra_id) AS objetos,
+        COUNT(listadodecantidades.id) AS renglones,
+        COALESCE(SUM(
+          COALESCE(listadodecantidades.cantidad, 0) *
+          CASE
+            WHEN NULLIF(TRIM(COALESCE(listadodecantidades.IDRecurso, '')), '') IS NOT NULL
+              THEN COALESCE(listadodecantidades.precioRecurso, listadodecantidades.precio, 0)
+            ELSE COALESCE(listadodecantidades.precio, 0)
+          END *
+          COALESCE(obra_objetosdeobras.cantidad, 1)
+        ), 0) AS precio
+      FROM (
+        SELECT obra_id, objetodeobra_id FROM listadodecantidades
+        UNION
+        SELECT obra_id, objetodeobra_id FROM obra_objetosdeobras
+      ) objetosPorObra
+      LEFT JOIN listadodecantidades
+        ON listadodecantidades.obra_id = objetosPorObra.obra_id
+       AND listadodecantidades.objetodeobra_id = objetosPorObra.objetodeobra_id
+      LEFT JOIN obra_objetosdeobras
+        ON obra_objetosdeobras.obra_id = objetosPorObra.obra_id
+       AND obra_objetosdeobras.objetodeobra_id = objetosPorObra.objetodeobra_id
+      GROUP BY objetosPorObra.obra_id
     ) cantidades ON cantidades.obra_id = obras.id
   `;
   
@@ -1636,16 +1787,26 @@ export const actualizarImportesPartidasDesdeListado = async (db, obraId) => {
     `SELECT
        COALESCE(SUM(
          CASE WHEN COALESCE(cm, 0) = 1
-           THEN COALESCE(CDMateriales, 0) * COALESCE(cantidad, 0)
+           THEN COALESCE(CDMateriales, 0) * COALESCE(listadodecantidades.cantidad, 0)
+                * COALESCE(obra_objetosdeobras.cantidad, 1)
            ELSE 0
          END
        ), 0) AS importeMateriales,
-       COALESCE(SUM(COALESCE(CDManoObra, 0) * COALESCE(cantidad, 0)), 0)
+       COALESCE(SUM(
+         COALESCE(CDManoObra, 0) * COALESCE(listadodecantidades.cantidad, 0)
+         * COALESCE(obra_objetosdeobras.cantidad, 1)
+       ), 0)
          AS importeManoObra,
-       COALESCE(SUM(COALESCE(CDUsoEquipos, 0) * COALESCE(cantidad, 0)), 0)
+       COALESCE(SUM(
+         COALESCE(CDUsoEquipos, 0) * COALESCE(listadodecantidades.cantidad, 0)
+         * COALESCE(obra_objetosdeobras.cantidad, 1)
+       ), 0)
          AS importeEquipos
      FROM listadodecantidades
-     WHERE obra_id = ?`,
+     LEFT JOIN obra_objetosdeobras
+       ON obra_objetosdeobras.obra_id = listadodecantidades.obra_id
+      AND obra_objetosdeobras.objetodeobra_id = listadodecantidades.objetodeobra_id
+     WHERE listadodecantidades.obra_id = ?`,
     obraId
   );
 
@@ -1810,9 +1971,19 @@ export const recalcularListadoCantidadesParaObra = async (
   }
 
   const renglones = await db.getAllAsync(
-    `SELECT id, IDRVariante, IDRecurso, cantidad, precioRecurso, cm
+    `SELECT
+       listadodecantidades.id,
+       listadodecantidades.IDRVariante,
+       listadodecantidades.IDRecurso,
+       listadodecantidades.cantidad,
+       listadodecantidades.precioRecurso,
+       listadodecantidades.cm,
+       COALESCE(obra_objetosdeobras.cantidad, 1) AS cantidad_objeto
      FROM listadodecantidades
-     WHERE obra_id = ?
+     LEFT JOIN obra_objetosdeobras
+       ON obra_objetosdeobras.obra_id = listadodecantidades.obra_id
+      AND obra_objetosdeobras.objetodeobra_id = listadodecantidades.objetodeobra_id
+     WHERE listadodecantidades.obra_id = ?
      ORDER BY id`,
     obraId
   );
@@ -1859,7 +2030,7 @@ export const recalcularListadoCantidadesParaObra = async (
       throw new Error(`No se actualizó el renglón ${renglon.id} de la obra ${obraId}.`);
     }
 
-    precioTotalObra += cantidad * precio;
+    precioTotalObra += cantidad * precio * Number(renglon.cantidad_objeto ?? 1);
     /*
     if (typeof onProgress === 'function') {
       await onProgress(index + 1, renglones.length);
@@ -2289,6 +2460,12 @@ export const eliminarObjetosDeLaObra = async (db, obraId, objetoDeObraId) => {
     obraId,
     objetoDeObraId
   );
+  await db.runAsync(
+    `DELETE FROM obra_objetosdeobras
+     WHERE obra_id = ? AND objetodeobra_id = ?`,
+    obraId,
+    objetoDeObraId
+  );
   await actualizarImportesPartidasDesdeListado(db, obraId);
   return resultado;
 };
@@ -2446,6 +2623,15 @@ export const actualizarPrecioObra = async (db, obraId) => {
   // 1. Obtenemos todos los renglones asignados a la obra
   const asignados = await obtenerRenglonesAsignados(db, obraId);
   const partidasDetalles = await obtenerPartidasDetalles(db, obraId);
+  const cantidadesObjeto = await db.getAllAsync(
+    `SELECT objetodeobra_id, cantidad
+     FROM obra_objetosdeobras
+     WHERE obra_id = ?`,
+    obraId
+  );
+  const cantidadPorObjeto = new Map(
+    cantidadesObjeto.map((item) => [String(item.objetodeobra_id), Number(item.cantidad ?? 1)])
+  );
 
   //console.log('partidasDetalles',partidasDetalles);
 
@@ -2497,7 +2683,8 @@ export const actualizarPrecioObra = async (db, obraId) => {
     }
 
     // Sumamos al total de la obra
-    precioTotalObra += Number(renglon.cantidad ?? 0) * precioUnitario;
+    const cantidadObjeto = cantidadPorObjeto.get(String(renglon.objetodeobra_id)) ?? 1;
+    precioTotalObra += Number(renglon.cantidad ?? 0) * precioUnitario * cantidadObjeto;
   }
 
   // 2. Actualizamos el precio total en la tabla de obras
